@@ -110,9 +110,9 @@ public final class NotifyBackend implements Notifications.Backend {
 			return;
 		}
 		try {
-			// 先算好每条的布局，再分两批提交：缓冲源按 RenderType 分桶，
-			// 背景(gui 桶)和文字(text 桶)必须各 flush 一次，否则 text 桶
-			// 会和 Screen 按钮的文字混在同一批里，排序后画到背景上方。
+			// 先算好每条的布局，再分两批提交：通知的 graphics 用的是独立
+			// immediate builder，按提交顺序渲染。先提交全部背景、再提交
+			// 全部文字，文字才不会压在背景下面。
 			List<Layout> layouts = new ArrayList<>();
 			for (int i = ENTRIES.size() - 1; i >= 0; i--) {
 				Layout layout = layout(ENTRIES.get(i), screenHeight, now);
@@ -179,18 +179,23 @@ public final class NotifyBackend implements Notifications.Backend {
 		}
 	}
 
-	/** 按方法名 + 参数形状找一次，之后一直用缓存。 */
+	/** 按方法名 + 精确参数类型找一次，之后一直用缓存。 */
 	private static void resolveReflection(Object graphics) {
 		if (reflectionResolved) {
 			return;
 		}
 		reflectionResolved = true;
 		Class<?> type = graphics.getClass();
-		fill = find(type, "fill", 5, int.class, void.class);
-		drawString = find(type, "drawString", 6, Component.class, int.class);
-		flush = find(type, "flush", 0, null, void.class);
+		// 必须精确匹配 fill(int,int,int,int,int)：GuiGraphics 还有个
+		// fill(RenderType,int,int,int,int) 同为 5 参数，模糊匹配会命中它，
+		// 用 5 个 int 调用时抛 IllegalArgumentException 被吞掉，背景就画不出来。
+		fill = find(type, "fill", void.class, int.class, int.class, int.class, int.class, int.class);
+		// drawString(Font, Component, int, int, int, boolean)；Component 用其接口类型匹配。
+		drawString = findAssignable(type, "drawString", int.class,
+				new Class<?>[] { null, Component.class, int.class, int.class, int.class, boolean.class });
+		flush = find(type, "flush", void.class);
 		Class<?> font = Minecraft.getInstance().font.getClass();
-		fontWidth = find(font, "width", 1, Component.class, int.class);
+		fontWidth = findAssignable(font, "width", int.class, new Class<?>[] { Component.class });
 		try {
 			shaderColor = Class.forName("com.mojang.blaze3d.systems.RenderSystem")
 					.getMethod("setShaderColor", float.class, float.class, float.class, float.class);
@@ -199,29 +204,35 @@ public final class NotifyBackend implements Notifications.Backend {
 		}
 	}
 
-	/** 找 public 方法：参数个数匹配、至少一个参数类型匹配、返回类型匹配。 */
-	private static Method find(Class<?> type, String name, int arity, Class<?> mustHave,
-			Class<?> returnType) {
+	/** 找 public 方法，参数类型必须逐个精确匹配。null 表示该位任意。 */
+	private static Method find(Class<?> type, String name, Class<?> returnType, Class<?>... params) {
+		return findAssignable(type, name, returnType, params);
+	}
+
+	/** 找 public 方法；参数类型 null 表示任意，否则按 isAssignableFrom 兼容匹配。 */
+	private static Method findAssignable(Class<?> type, String name, Class<?> returnType,
+			Class<?>[] params) {
 		for (Method method : type.getMethods()) {
-			if (!method.getName().equals(name) || method.getParameterCount() != arity) {
+			if (!method.getName().equals(name) || method.getParameterCount() != params.length) {
 				continue;
 			}
 			if (returnType != null && method.getReturnType() != returnType) {
 				continue;
 			}
-			if (mustHave != null) {
-				boolean hit = false;
-				for (Class<?> param : method.getParameterTypes()) {
-					if (param.isAssignableFrom(mustHave)) {
-						hit = true;
-						break;
-					}
-				}
-				if (!hit) {
+			Class<?>[] actual = method.getParameterTypes();
+			boolean ok = true;
+			for (int i = 0; i < params.length; i++) {
+				if (params[i] == null) {
 					continue;
 				}
+				if (!params[i].isAssignableFrom(actual[i])) {
+					ok = false;
+					break;
+				}
 			}
-			return method;
+			if (ok) {
+				return method;
+			}
 		}
 		return null;
 	}
