@@ -1,9 +1,14 @@
 # 推送到 main 自动构建全部游戏版本节点并发布到 Modrinth，节奏类似浏览器的 canary / beta：
-#   第 1–5 次推送 → alpha（每次推送都出）
-#   第 6 次推送   → 只出 beta，更新说明汇总这一轮 6 次推送的全部改动
-#   之后重新计数：又是 5 次 alpha，再一次 beta
-# 也就是说 beta 不是「等下一个推送」才补发，而是那一轮的第 6 次推送本身就是 beta。
-# 手动触发时可直接发 beta 或正式 release（release 同时打 git tag 并建 GitHub Release）。
+#   第 1–10 次推送 → alpha（每次推送都出）
+#   第 11 次推送   → 只出 beta，更新说明汇总这一轮 11 次推送的全部改动
+#   之后重新计数：又是 10 次 alpha，再一次 beta
+# 也就是说 beta 不是「等下一个推送」才补发，而是那一轮的第 11 次推送本身就是 beta。
+# 手动触发时可直接发 beta 或正式 release。
+#
+# 每一次构建（alpha / beta / release）都会建一个 GitHub Release 并把 8 个 jar 全附上：
+# Modrinth 的版本列表默认把 alpha 折叠起来（beta 也常常藏在筛选后面），
+# 想拿最新自动构建的人只有这里能一眼看全。alpha/beta 标成 prerelease，
+# 仓库首页的「Latest」仍旧只落在正式版上。
 #
 # 前置配置（仓库 Settings → Secrets and variables → Actions）：
 #   secrets.MODRINTH_TOKEN     Modrinth 个人访问令牌，需要 Create versions 权限
@@ -78,8 +83,8 @@ jobs:
 
           if [ -n "${CHANNEL_INPUT}" ]; then
             channel="${CHANNEL_INPUT}"
-          elif [ $((alpha_total - last_beta)) -ge 5 ]; then
-            # 上一轮结束后已经攒了 5 个 alpha，那么这一次推送本身就是第 6 次 → 直接出 beta
+          elif [ $((alpha_total - last_beta)) -ge 10 ]; then
+            # 上一轮结束后已经攒了 10 个 alpha，那么这一次推送本身就是第 11 次 → 直接出 beta
             channel=beta
           else
             channel=alpha
@@ -217,9 +222,9 @@ jobs:
                 fi
                 ;;
               beta)
-                # beta 是这个周期的第 6 次推送，说明要给整轮（6 次推送）而不是只有最后一条
+                # beta 是这个周期的第 11 次推送，说明要给整轮（11 次推送）而不是只有最后一条
                 if [ -n "$CYCLE_ALPHAS" ]; then
-                  echo "定版候选：这一轮的第 6 次推送。汇总此前 $(echo "$CYCLE_ALPHAS" | tr ',' '\n' | wc -l | tr -d ' ') 个 alpha（$CYCLE_ALPHAS）加上本次的全部改动，对应提交 \`${GITHUB_SHA::7}\`。"
+                  echo "定版候选：这一轮的第 11 次推送。汇总此前 $(echo "$CYCLE_ALPHAS" | tr ',' '\n' | wc -l | tr -d ' ') 个 alpha（$CYCLE_ALPHAS）加上本次的全部改动，对应提交 \`${GITHUB_SHA::7}\`。"
                 else
                   echo "定版候选，汇总上次定版以来的全部改动，对应提交 \`${GITHUB_SHA::7}\`。"
                 fi
@@ -241,6 +246,7 @@ jobs:
               echo "> 这是候选版：装进整合包跑一轮，没问题就在 Actions 里手动触发一次 \`release\`，正式版从这里出。"
             fi
             echo "> 每个游戏版本一个 jar，请装与游戏版本对应的那个；alpha 与 beta 都留在版本列表里。"
+            echo "> 每一次自动构建也都存档在本仓库的 Releases 里（Modrinth 默认把 alpha 折叠起来，看不全）。"
           } > dist/changelog.md
           cat dist/changelog.md
       - name: capture jars
@@ -250,14 +256,26 @@ jobs:
           path: dist/
           if-no-files-found: error
       - name: create github release
-        if: needs.prepare.outputs.channel == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_VERSION: ${{ needs.prepare.outputs.version }}
+          CHANNEL: ${{ needs.prepare.outputs.channel }}
         run: |
-          gh release create "v${BASE_VERSION}" \
-            --title "Smile's Lib Box v${BASE_VERSION}" \
+          tag="v${BASE_VERSION}"
+          # 重跑同一个 run number 会算出同样的版本号：先清掉旧 tag 再建，
+          # 保证附件与说明都是这次的（否则 gh release create 会因 tag 已存在直接失败）。
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release delete "$tag" --yes --cleanup-tag
+          fi
+          if [ "$CHANNEL" = "release" ]; then
+            flags=(--latest)
+          else
+            flags=(--prerelease)
+          fi
+          gh release create "$tag" \
+            --title "Smile's Lib Box ${BASE_VERSION}" \
             --notes-file dist/changelog.md \
+            "${flags[@]}" \
             dist/smile_libbox-*.jar
 
   publish:
@@ -328,7 +346,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # 只在发布成功后记账：alpha-N 让下一次知道攒到第几个了，
-  # beta-N 记下「定版时已有 N 个 alpha」，下一次从 N 重新攒 5 个；
+  # beta-N 记下「定版时已有 N 个 alpha」，下一次从 N 重新攒 10 个；
   # beta tag 同时打在该次构建的提交上，正好当下一轮 beta 更新说明的起点。
   # 这些 tag 只用于计数，不发布任何东西，也不会再触发本工作流。
   count:
@@ -354,7 +372,7 @@ jobs:
           if [ "$CHANNEL" = "alpha" ]; then
             tag="alpha-${SEQ}"
           else
-            # beta 与 release 都是定版点：记下当时攒到第几个 alpha，之后重新数 5 个
+            # beta 与 release 都是定版点：记下当时攒到第几个 alpha，之后重新数 10 个
             tag="beta-${ALPHA_TOTAL}"
           fi
           if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
