@@ -27,17 +27,16 @@ public final class NotifyBackend implements Notifications.Backend {
 	private static final int MARGIN = 4;
 	private static final int LINE_HEIGHT = 9;
 	private static final int ROW_PITCH = 11;
-	/**
-	 * 全不透明黑底。通知画在整帧最后，底下是已经画好的 Screen 按钮/聊天文字；
-	 * 半透明只会让那些字透上来、和通知文字糊在一起，所以必须实心遮住。
-	 */
-	private static final int BG_COLOR = 0xFF000000;
+	/** 聊天框同款半透明黑底；打开 GUI 时最多只留 1 条，避免遮住界面文字。 */
+	private static final int BG_COLOR = 0x80000000;
 	private static final int TEXT_COLOR = 0xFFFFFFFF;
 
 	private static final long DWELL_MS = 4000L;
 	private static final long ENTER_MS = 220L;
 	private static final long EXIT_MS = 300L;
+	/** 平时最多 5 条；打开 GUI（Screen）时降为 1 条。 */
 	private static final int MAX_ROWS = 5;
+	private static final int MAX_ROWS_WITH_GUI = 1;
 	private static final float SLOT_TAU_MS = 45.0F;
 
 	private static final List<Entry> ENTRIES = new ArrayList<>();
@@ -167,9 +166,11 @@ public final class NotifyBackend implements Notifications.Backend {
 		return new Layout(entry.text, x, Math.round(y), width, alpha);
 	}
 
-	/** 让第 6 条及以后的立刻退场（它们会在第 6 行滑出去）。 */
+	/** 超出的立刻退场（滑出去）；打开 GUI 时只允许 1 条，避免遮住界面文字。 */
 	private static void dropOverflow(long now) {
-		for (int i = MAX_ROWS; i < ENTRIES.size(); i++) {
+		Minecraft client = Minecraft.getInstance();
+		int limit = client != null && client.screen != null ? MAX_ROWS_WITH_GUI : MAX_ROWS;
+		for (int i = limit; i < ENTRIES.size(); i++) {
 			Entry e = ENTRIES.get(i);
 			if (e.exitAt == 0L) {
 				e.exitAt = now;
