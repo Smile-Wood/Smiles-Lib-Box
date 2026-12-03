@@ -22,8 +22,11 @@ public final class NotifyBackend implements Notifications.Backend {
 	private static final int MARGIN = 4;
 	private static final int LINE_HEIGHT = 9;
 	private static final int ROW_PITCH = 11;
-	/** 聊天框同款半透明黑底；靠绘制顺序保证它盖在底层 UI 上、文字盖在它上面。 */
-	private static final int BG_COLOR = 0x80000000;
+	/**
+	 * 全不透明黑底。通知画在整帧最后，底下是已经画好的 Screen 按钮/聊天文字；
+	 * 半透明只会让那些字透上来、和通知文字糊在一起，所以必须实心遮住。
+	 */
+	private static final int BG_COLOR = 0xFF000000;
 	private static final int TEXT_COLOR = 0xFFFFFFFF;
 
 	private static final long DWELL_MS = 4000L;
@@ -107,39 +110,52 @@ public final class NotifyBackend implements Notifications.Backend {
 			return;
 		}
 		try {
-			shade(1.0F);
-			// 从最旧往最新画：动画交叠时新的压在上面。
+			// 先算好每条的布局，再分两批提交：缓冲源按 RenderType 分桶，
+			// 背景(gui 桶)和文字(text 桶)必须各 flush 一次，否则 text 桶
+			// 会和 Screen 按钮的文字混在同一批里，排序后画到背景上方。
+			List<Layout> layouts = new ArrayList<>();
 			for (int i = ENTRIES.size() - 1; i >= 0; i--) {
-				draw(graphics, font, ENTRIES.get(i), screenHeight, now);
+				Layout layout = layout(ENTRIES.get(i), screenHeight, now);
+				if (layout != null) {
+					layouts.add(layout);
+				}
 			}
+
+			// 第一批：全部背景。ColorModulator 是片元阶段统一乘的，逐条设 alpha。
+			for (Layout layout : layouts) {
+				shade(layout.alpha);
+				fill.invoke(graphics, layout.x - 2, layout.top - 2,
+						layout.x + layout.width + 2, layout.top + LINE_HEIGHT, BG_COLOR);
+			}
+			flush.invoke(graphics);
+
+			// 第二批：全部文字，后提交即覆盖背景；新的压在旧的上面。
+			for (Layout layout : layouts) {
+				shade(layout.alpha);
+				drawString.invoke(graphics, font, layout.text, layout.x, layout.top,
+						TEXT_COLOR, false);
+			}
+			flush.invoke(graphics);
 			shade(1.0F);
 		} catch (Throwable ignored) {
 			// 通知不是关键功能：任何反射异常都静默跳过这一帧。
 		}
 	}
 
-	/** 画一条消息。 */
-	private static void draw(Object graphics, Object font, Entry entry, int screenHeight, long now)
-			throws Exception {
+	/** 计算一条通知的位置与淡入淡出；已完全透明则返回 null。 */
+	private static Layout layout(Entry entry, int screenHeight, long now) throws Exception {
 		float enter = easeOut(clamp01((now - entry.bornAt) / (float) ENTER_MS));
 		float exit = entry.exitAt == 0L ? 0.0F
 				: easeIn(clamp01((now - entry.exitAt) / (float) EXIT_MS));
 		float alpha = enter * (1.0F - exit);
 		if (alpha <= 0.01F) {
-			return;
+			return null;
 		}
 		float y = screenHeight - MARGIN - LINE_HEIGHT - entry.slot * ROW_PITCH
 				+ (1.0F - enter) * ROW_PITCH * 0.9F;
-		int width = (int) fontWidth.invoke(font, entry.text);
+		int width = (int) fontWidth.invoke(Minecraft.getInstance().font, entry.text);
 		int x = MARGIN - Math.round(exit * (width + MARGIN * 2 + 24));
-		int top = Math.round(y);
-
-		// ColorModulator 是片元阶段统一乘的：黑底、白字、红字一起淡。
-		shade(alpha);
-		fill.invoke(graphics, x - 2, top - 2, x + width + 2, top + LINE_HEIGHT, BG_COLOR);
-		drawString.invoke(graphics, font, entry.text, x, top, TEXT_COLOR, false);
-		flush.invoke(graphics);
-		shade(1.0F);
+		return new Layout(entry.text, x, Math.round(y), width, alpha);
 	}
 
 	/** 让第 6 条及以后的立刻退场（它们会在第 6 行滑出去）。 */
@@ -221,6 +237,23 @@ public final class NotifyBackend implements Notifications.Backend {
 
 	private static float easeIn(float t) {
 		return t * t * t;
+	}
+
+	/** 一帧内算好的绘制布局。 */
+	private static final class Layout {
+		final Component text;
+		final int x;
+		final int top;
+		final int width;
+		final float alpha;
+
+		Layout(Component text, int x, int top, int width, float alpha) {
+			this.text = text;
+			this.x = x;
+			this.top = top;
+			this.width = width;
+			this.alpha = alpha;
+		}
 	}
 
 	/** 一条通知；下标 0 = 最新。 */

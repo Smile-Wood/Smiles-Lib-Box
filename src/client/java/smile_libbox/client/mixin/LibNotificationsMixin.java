@@ -58,10 +58,8 @@ public abstract class LibNotificationsMixin {
 			RenderSystem.disableDepthTest();
 			RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
 
-			// 先把这一帧挂起的 HUD 顶点提交掉：HUD 文字(RenderType.text)若还留在
-			// bufferSource 里，会和通知背景(RenderType.gui)一起 endBatch，按
-			// RenderType 排序后 text 批次排在 gui 之后，底层聊天文字就画到了
-			// 通知背景上方。先 flush 让 HUD 画完，通知再覆盖上去。
+			// 先把这一帧游戏 GUI（含 Screen 按钮/HUD 文字）挂起的顶点全部提交，
+			// 让它们先画完，通知再覆盖上去。
 			client.renderBuffers().bufferSource().endBatch();
 			GuiGraphics graphics = new GuiGraphics(client, client.renderBuffers().bufferSource());
 			Notifications.render(graphics, width, height);
