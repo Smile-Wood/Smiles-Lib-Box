@@ -2,14 +2,12 @@ package smile_libbox.client.mixin;
 
 import com.mojang.blaze3d.platform.Window;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexSorting;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.client.renderer.MultiBufferSource;
 
 import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Mixin;
@@ -61,19 +59,11 @@ public abstract class LibNotificationsMixin {
 			RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
 
 			// 先把这一帧游戏 GUI（含 Screen 按钮/HUD 文字）挂起的顶点全部提交，
-			// 让它们先画完。
+			// 让它们先画完，通知再覆盖上去。
 			client.renderBuffers().bufferSource().endBatch();
-
-			// 通知用独立的缓冲源：绝不能和游戏 GUI 共用 bufferSource，否则
-			// endBatch 会按 RenderType 分桶，把所有 text（含 Screen 按钮文字）
-			// 排在 gui（通知背景）之后提交，按钮文字就压到通知背景上方。
-			// immediate 用单个 builder 按顶点添加顺序渲染（背景先、文字后），
-			// 且整批排在 Screen 之后，正是要的顺序。
-			MultiBufferSource.BufferSource source = MultiBufferSource.immediate(
-					new BufferBuilder(256));
-			GuiGraphics graphics = new GuiGraphics(client, source);
+			GuiGraphics graphics = new GuiGraphics(client, client.renderBuffers().bufferSource());
 			Notifications.render(graphics, width, height);
-			source.endBatch();
+			graphics.flush();
 		} finally {
 			RenderSystem.setShaderColor(1.0F, 1.0F, 1.0F, 1.0F);
 			RenderSystem.enableDepthTest();

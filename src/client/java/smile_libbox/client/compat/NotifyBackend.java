@@ -4,6 +4,9 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
@@ -18,6 +21,8 @@ import smile_libbox.api.notify.Notifications;
  * 找不到某个方法时只跳过绘制、不抛异常——通知是锦上添花，不能把游戏搞崩。
  */
 public final class NotifyBackend implements Notifications.Backend {
+	private static final Logger LOGGER = LoggerFactory.getLogger("smile_libbox/NotifyBackend");
+
 	/** 距左下角的边距（GUI 像素）。 */
 	private static final int MARGIN = 4;
 	private static final int LINE_HEIGHT = 9;
@@ -45,6 +50,7 @@ public final class NotifyBackend implements Notifications.Backend {
 	private static Method shaderColor;
 	private static Method fontWidth;
 	private static boolean reflectionResolved;
+	private static boolean renderFailedLogged;
 
 	private NotifyBackend() {
 	}
@@ -110,9 +116,8 @@ public final class NotifyBackend implements Notifications.Backend {
 			return;
 		}
 		try {
-			// 先算好每条的布局，再分两批提交：通知的 graphics 用的是独立
-			// immediate builder，按提交顺序渲染。先提交全部背景、再提交
-			// 全部文字，文字才不会压在背景下面。
+			// 先算好每条的布局，再分两批提交：背景(gui 批)先 flush、文字(text 批)
+			// 后 flush，保证文字永远压在背景之上。
 			List<Layout> layouts = new ArrayList<>();
 			for (int i = ENTRIES.size() - 1; i >= 0; i--) {
 				Layout layout = layout(ENTRIES.get(i), screenHeight, now);
@@ -137,8 +142,12 @@ public final class NotifyBackend implements Notifications.Backend {
 			}
 			flush.invoke(graphics);
 			shade(1.0F);
-		} catch (Throwable ignored) {
-			// 通知不是关键功能：任何反射异常都静默跳过这一帧。
+		} catch (Throwable t) {
+			// 通知不是关键功能：跳过这一帧，但首次异常写日志，避免静默吞掉难排查。
+			if (!renderFailedLogged) {
+				renderFailedLogged = true;
+				LOGGER.warn("[Smile's Lib Box] 通知渲染失败（后续不再重复输出）", t);
+			}
 		}
 	}
 
@@ -190,12 +199,16 @@ public final class NotifyBackend implements Notifications.Backend {
 		// fill(RenderType,int,int,int,int) 同为 5 参数，模糊匹配会命中它，
 		// 用 5 个 int 调用时抛 IllegalArgumentException 被吞掉，背景就画不出来。
 		fill = find(type, "fill", void.class, int.class, int.class, int.class, int.class, int.class);
-		// drawString(Font, Component, int, int, int, boolean)；Component 用其接口类型匹配。
-		drawString = findAssignable(type, "drawString", int.class,
+		// drawString(Font, Component, int, int, int, boolean)：第二参在 1.20.1 是
+		// Component，其它版本可能是 FormattedText，用「接受 Component 的超类型」匹配。
+		drawString = findAcceptingComponent(type, "drawString", int.class,
 				new Class<?>[] { null, Component.class, int.class, int.class, int.class, boolean.class });
 		flush = find(type, "flush", void.class);
 		Class<?> font = Minecraft.getInstance().font.getClass();
-		fontWidth = findAssignable(font, "width", int.class, new Class<?>[] { Component.class });
+		// width(FormattedText)I / width(Component)I 都接受 Component，不能用
+		// Component.isAssignableFrom(实际) 判断——那是反方向，会匹配失败让整条通知消失。
+		fontWidth = findAcceptingComponent(font, "width", int.class,
+				new Class<?>[] { Component.class });
 		try {
 			shaderColor = Class.forName("com.mojang.blaze3d.systems.RenderSystem")
 					.getMethod("setShaderColor", float.class, float.class, float.class, float.class);
@@ -204,14 +217,8 @@ public final class NotifyBackend implements Notifications.Backend {
 		}
 	}
 
-	/** 找 public 方法，参数类型必须逐个精确匹配。null 表示该位任意。 */
+	/** 找 public 方法，参数类型必须逐个精确相等。null 表示该位任意。 */
 	private static Method find(Class<?> type, String name, Class<?> returnType, Class<?>... params) {
-		return findAssignable(type, name, returnType, params);
-	}
-
-	/** 找 public 方法；参数类型 null 表示任意，否则按 isAssignableFrom 兼容匹配。 */
-	private static Method findAssignable(Class<?> type, String name, Class<?> returnType,
-			Class<?>[] params) {
 		for (Method method : type.getMethods()) {
 			if (!method.getName().equals(name) || method.getParameterCount() != params.length) {
 				continue;
@@ -222,10 +229,44 @@ public final class NotifyBackend implements Notifications.Backend {
 			Class<?>[] actual = method.getParameterTypes();
 			boolean ok = true;
 			for (int i = 0; i < params.length; i++) {
-				if (params[i] == null) {
+				if (params[i] != null && params[i] != actual[i]) {
+					ok = false;
+					break;
+				}
+			}
+			if (ok) {
+				return method;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * 同 {@link #find}，但参数位写成 {@link Component} 时允许实际参数是它的超类型
+	 * （如 1.20.1 的 {@code width(FormattedText)}）。方向必须是
+	 * {@code actual.isAssignableFrom(Component)}，写反会让 fontWidth 解析为 null。
+	 */
+	private static Method findAcceptingComponent(Class<?> type, String name, Class<?> returnType,
+			Class<?>[] shape) {
+		for (Method method : type.getMethods()) {
+			if (!method.getName().equals(name) || method.getParameterCount() != shape.length) {
+				continue;
+			}
+			if (returnType != null && method.getReturnType() != returnType) {
+				continue;
+			}
+			Class<?>[] actual = method.getParameterTypes();
+			boolean ok = true;
+			for (int i = 0; i < shape.length; i++) {
+				if (shape[i] == null) {
 					continue;
 				}
-				if (!params[i].isAssignableFrom(actual[i])) {
+				if (shape[i] == Component.class) {
+					if (!actual[i].isAssignableFrom(Component.class)) {
+						ok = false;
+						break;
+					}
+				} else if (shape[i] != actual[i]) {
 					ok = false;
 					break;
 				}
