@@ -22,8 +22,12 @@ public final class NotifyBackend implements Notifications.Backend {
 	private static final int MARGIN = 4;
 	private static final int LINE_HEIGHT = 9;
 	private static final int ROW_PITCH = 11;
-	/** 聊天框同款半透明黑底。 */
-	private static final int BG_COLOR = 0x80000000;
+	/**
+	 * 近实色黑底：通知画在整帧末尾，底下的聊天框/hotbar 文字已经在画面上，
+	 * 50% 半透明只会把底字压成灰色、和通知文字糊在一起。0xE0 保留一点
+	 * 半透明感，同时足够盖住底层亮色文字。
+	 */
+	private static final int BG_COLOR = 0xE0000000;
 	private static final int TEXT_COLOR = 0xFFFFFFFF;
 
 	private static final long DWELL_MS = 4000L;
