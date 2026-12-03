@@ -20,21 +20,21 @@ import java.nio.charset.StandardCharsets;
  */
 public final class LibBoxMixinPlugin extends VersionedMixinPlugin {
 
-	private static final boolean MATCHES_TARGET = matchesTarget();
+	/** 本 jar 编译时针对的游戏版本（来自 libbox-target.txt）。 */
+	private static final String TARGET = readTarget();
+	private static final boolean MATCHES_TARGET = !TARGET.isEmpty()
+			&& TARGET.equals(MinecraftVersions.game());
 
-	private static boolean matchesTarget() {
+	private static String readTarget() {
 		try (InputStream in = LibBoxMixinPlugin.class.getClassLoader()
 				.getResourceAsStream("libbox-target.txt")) {
 			if (in == null) {
-				return false;
+				return "";
 			}
 			String target = new String(in.readAllBytes(), StandardCharsets.UTF_8).trim();
-			if (target.isEmpty() || "*".equals(target) || "generic".equals(target)) {
-				return false;
-			}
-			return target.equals(MinecraftVersions.game());
+			return target.isEmpty() || "*".equals(target) || "generic".equals(target) ? "" : target;
 		} catch (Throwable ignored) {
-			return false;
+			return "";
 		}
 	}
 
@@ -46,6 +46,11 @@ public final class LibBoxMixinPlugin extends VersionedMixinPlugin {
 		// 低版本没有 nextContextualInfoState，这个类编译出来是空的，跳过更干净
 		if (mixinClassName.endsWith("LibContextualBarMixin")) {
 			return Compat.eventBasedInput();
+		}
+		// 通知层目前只适配了 1.20.1 的 GameRenderer#render 描述符；
+		// 其它版本禁用注入，使用方会自动退回 actionbar，而不是启动崩溃。
+		if (mixinClassName.endsWith("LibNotificationsMixin")) {
+			return "1.20.1".equals(TARGET);
 		}
 		return true;
 	}
