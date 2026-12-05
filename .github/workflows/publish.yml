@@ -1,29 +1,22 @@
-# 推送到 main 自动构建全部游戏版本节点并发布到 Modrinth，节奏类似浏览器的 canary / beta：
-#   第 1–10 次推送 → alpha（每次推送都出）
-#   第 11 次推送   → 只出 beta，更新说明汇总这一轮 11 次推送的全部改动
-#   之后重新计数：又是 10 次 alpha，再一次 beta
-# 也就是说 beta 不是「等下一个推送」才补发，而是那一轮的第 11 次推送本身就是 beta。
-# 手动触发时可直接发 beta 或正式 release。
+# 推送到 main 自动构建全部游戏版本节点并建 GitHub prerelease，但不上传 Modrinth。
+# 只有手动触发（workflow_dispatch）并选择 release 时，才把 8 个 jar 发布到 Modrinth。
+# 手动也可选 alpha / beta，但同样只建 GitHub Release，不上传 Modrinth。
 #
 # 每一次构建（alpha / beta / release）都会建一个 GitHub Release 并把 8 个 jar 全附上：
-# Modrinth 的版本列表默认把 alpha 折叠起来（beta 也常常藏在筛选后面），
-# 想拿最新自动构建的人只有这里能一眼看全。alpha/beta 标成 prerelease，
-# 仓库首页的「Latest」仍旧只落在正式版上。
+# alpha/beta 标成 prerelease，仓库首页的「Latest」仍旧只落在正式版上。
 #
 # 前置配置（仓库 Settings → Secrets and variables → Actions）：
 #   secrets.MODRINTH_TOKEN     Modrinth 个人访问令牌，需要 Create versions 权限
 #   vars.MODRINTH_PROJECT_ID   Modrinth 项目 ID
 #
-# 两者缺一时只构建、不发布，并在运行摘要里逐项列出缺什么，避免刚接入就整条流水线标红。
+# 手动 release 时若两者缺一，只建 GitHub Release、不推 Modrinth，并在运行摘要里说明。
 #
 # 这个库是「一个游戏版本一个 jar」：每个 jar 的 depends.minecraft 是 ~<版本>，
 # 装错版本会被 Loader 直接拒绝。所以 Modrinth 上同样按游戏版本各发一个条目，
 # 用户在版本筛选里点自己的游戏版本就能拿到唯一正确的 jar。
 #
 # Alpha 计数靠 git tag 维持（alpha-1、alpha-2…，发 beta 时打 beta-<累计 alpha 数> 归零），
-# 不依赖任何外部状态：同一次发布的 8 个游戏版本算 1 个 alpha。
-#
-# 发布到 Modrinth 的版本一律不删除，历史 alpha / beta 都留在项目里可查可下载。
+# 仅用于自动构建的分类与更新说明汇总；这些 tag 不发布任何东西，也不会再触发本工作流。
 
 name: publish
 
@@ -33,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       channel:
-        description: 发布渠道（alpha 为日常自动构建，beta 为定版候选，release 为正式版）
+        description: 发布渠道（仅 release 上传 Modrinth；alpha/beta 只建 GitHub Release）
         type: choice
         options: [alpha, beta, release]
         default: beta
@@ -243,10 +236,10 @@ jobs:
             esac
             echo
             if [ "$CHANNEL" = "beta" ]; then
-              echo "> 这是候选版：装进整合包跑一轮，没问题就在 Actions 里手动触发一次 \`release\`，正式版从这里出。"
+              echo "> 这是候选版：装进整合包跑一轮，没问题就在 Actions 里手动触发一次 \`release\`，正式版从这里出并上传 Modrinth。"
             fi
-            echo "> 每个游戏版本一个 jar，请装与游戏版本对应的那个；alpha 与 beta 都留在版本列表里。"
-            echo "> 每一次自动构建也都存档在本仓库的 Releases 里（Modrinth 默认把 alpha 折叠起来，看不全）。"
+            echo "> 每个游戏版本一个 jar，请装与游戏版本对应的那个。"
+            echo "> alpha / beta 只存档在本仓库的 Releases，不上传 Modrinth。"
           } > dist/changelog.md
           cat dist/changelog.md
       - name: capture jars
@@ -277,9 +270,19 @@ jobs:
             --notes-file dist/changelog.md \
             "${flags[@]}" \
             dist/smile_libbox-*.jar
+      - name: note about modrinth
+        if: needs.prepare.outputs.channel != 'release'
+        run: |
+          {
+            echo "### 未上传 Modrinth"
+            echo
+            echo "本次渠道为 \`${{ needs.prepare.outputs.channel }}\`，按规则只有手动 release 才上传 Modrinth；jar 已存档在本仓库 Releases。"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   publish:
     needs: [prepare, build]
+    # 只有手动 release 才上传 Modrinth：push 与手动 alpha/beta 都只建 GitHub Release
+    if: github.event_name == 'workflow_dispatch' && inputs.channel == 'release'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -345,18 +348,17 @@ jobs:
             echo "配置方式：仓库 Settings → Secrets and variables → Actions。"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # 只在发布成功后记账：alpha-N 让下一次知道攒到第几个了，
+  # 构建成功后记账：alpha-N 让下一次知道攒到第几个了，
   # beta-N 记下「定版时已有 N 个 alpha」，下一次从 N 重新攒 10 个；
   # beta tag 同时打在该次构建的提交上，正好当下一轮 beta 更新说明的起点。
-  # 这些 tag 只用于计数，不发布任何东西，也不会再触发本工作流。
+  # 记账只依赖构建，不依赖 Modrinth 是否发布；这些 tag 不发布任何东西，也不会再触发本工作流。
   count:
-    needs: [prepare, publish]
-    if: needs.publish.result == 'success'
+    needs: [prepare, build]
+    if: needs.build.result == 'success' && needs.prepare.outputs.channel != 'release'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     env:
-      MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
       CHANNEL: ${{ needs.prepare.outputs.channel }}
       SEQ: ${{ needs.prepare.outputs.seq }}
       ALPHA_TOTAL: ${{ needs.prepare.outputs.alpha_total }}
@@ -365,10 +367,6 @@ jobs:
         uses: actions/checkout@v6
       - name: tag this release
         run: |
-          if [ -z "$MODRINTH_TOKEN" ]; then
-            echo "本次只构建没发布，不记账。"
-            exit 0
-          fi
           if [ "$CHANNEL" = "alpha" ]; then
             tag="alpha-${SEQ}"
           else
