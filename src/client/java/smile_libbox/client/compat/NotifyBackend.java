@@ -45,7 +45,6 @@ public final class NotifyBackend implements Notifications.Backend {
 	private static Method fill;
 	private static Method drawString;
 	private static Method flush;
-	private static Method shaderColor;
 	private static Method fontWidth;
 	/**
 	 * 1.21.8+ 的分层入口。GUI 从那个版本起改成「先抽取渲染状态、再统一提交」，
@@ -56,6 +55,7 @@ public final class NotifyBackend implements Notifications.Backend {
 	private static Method nextStratum;
 	private static boolean reflectionResolved;
 	private static boolean renderFailedLogged;
+	private static boolean stratumFailedLogged;
 
 	private NotifyBackend() {
 	}
@@ -121,11 +121,6 @@ public final class NotifyBackend implements Notifications.Backend {
 			return;
 		}
 		try {
-			// 先单独占一层：1.21.8+ 上不这么做的话，通知的黑底与文字会和界面文字
-			// 混在同一层里交错重排。老版本没有这个方法，stratum() 自动是空操作。
-			stratum();
-			// 再算好每条的布局，分两批提交：背景(gui 批)先 flush、文字(text 批)
-			// 后 flush，保证文字永远压在背景之上。
 			List<Layout> layouts = new ArrayList<>();
 			for (int i = ENTRIES.size() - 1; i >= 0; i--) {
 				Layout layout = layout(ENTRIES.get(i), screenHeight, now);
@@ -134,22 +129,33 @@ public final class NotifyBackend implements Notifications.Backend {
 				}
 			}
 
-			// 第一批：全部背景。ColorModulator 是片元阶段统一乘的，逐条设 alpha。
-			for (Layout layout : layouts) {
-				shade(layout.alpha);
-				fill.invoke(graphics, layout.x - 2, layout.top - 2,
-						layout.x + layout.width + 2, layout.top + LINE_HEIGHT, BG_COLOR);
-			}
-			batch(graphics);
+			// 整体先单独占一层，保证通知压在所有界面内容之上。
+			stratum(graphics);
 
-			// 第二批：全部文字，后提交即覆盖背景；新的压在旧的上面。
+			// 每条通知「底框 → 文字」紧挨着提交，绝不拆成两批。
+			//
+			// 这是整件事的关键。1.21.8 起 GUI 不再即时绘制，而是把每一笔攒进
+			// GuiRenderState，由 findAppropriateNode() 决定它落到哪一层：
+			//
+			//   前一个元素的矩形 encompass 住当前矩形  →  up()，当前元素上浮一层
+			//   否则                                   →  按矩形交集往 parent 方向退
+			//
+			// 原版的 drawStringWithBackdrop 正是靠「先 fill 底框、再 drawString 文字」
+			// 这两步紧挨着提交来保证文字在上：文字的矩形必然被它自己的底框包围，
+			// 于是上浮到色块之上。
+			//
+			// 反过来说，「所有底框一批、所有文字一批」是错的：画完最后一个底框后，
+			// 第一个文字的矩形落在别的行、包围不了，导航就会把它退回更早的层，
+			// 结果文字和别人的底框混排 —— 也就是看起来糊在一起。
+			// 配置列表没这个问题，是因为它的底板是一整块大矩形，把所有行都包住了。
 			for (Layout layout : layouts) {
-				shade(layout.alpha);
+				fill.invoke(graphics, layout.x - 2, layout.top - 2,
+						layout.x + layout.width + 2, layout.top + LINE_HEIGHT,
+						withAlpha(BG_COLOR, layout.alpha));
 				drawString.invoke(graphics, font, layout.text, layout.x, layout.top,
-						TEXT_COLOR, false);
+						withAlpha(TEXT_COLOR, layout.alpha), false);
+				batch(graphics);
 			}
-			batch(graphics);
-			shade(1.0F);
 		} catch (Throwable t) {
 			// 通知不是关键功能：跳过这一帧，但首次异常写日志，避免静默吞掉难排查。
 			if (!renderFailedLogged) {
@@ -197,15 +203,25 @@ public final class NotifyBackend implements Notifications.Backend {
 	 * <p>这是「通知与界面文字混在一层」的根治手段：那一版之后 GUI 不再即时绘制，
 	 * 而是把每一笔攒成渲染状态再统一提交，同层内文字与色块会按提交顺序交错。
 	 * 通知要压在所有界面内容之上，就必须自己起一层。</p>
+	 *
+	 * <p><b>必须把 graphics 实例传进去</b>：{@code nextStratum()} 是实例方法
+	 * （内部是 {@code this.guiRenderState.nextStratum()}），以前写成
+	 * {@code invoke(null)} 会抛 {@code NullPointerException}，被下面的
+	 * {@code catch (Throwable)} 吞掉 —— 于是「调了但没生效」，症状就是怎么调
+	 * 都提不上去、通知始终和界面文字糊在同一层。这类静默失败最容易骗人，
+	 * 所以这里也让失败至少打一条日志。</p>
 	 */
-	private static void stratum() {
-		if (nextStratum == null) {
+	private static void stratum(Object graphics) {
+		if (nextStratum == null || graphics == null) {
 			return;
 		}
 		try {
-			nextStratum.invoke(null);
-		} catch (Throwable ignored) {
-			// 分层只是观感优化：失败就按同层画，不影响通知能不能出现
+			nextStratum.invoke(graphics);
+		} catch (Throwable t) {
+			if (!stratumFailedLogged) {
+				stratumFailedLogged = true;
+				LOGGER.warn("[Smile's Lib Box] 通知分层失败，将退化为同层绘制", t);
+			}
 		}
 	}
 
@@ -227,15 +243,11 @@ public final class NotifyBackend implements Notifications.Backend {
 		}
 	}
 
-	/** RenderSystem.setShaderColor(1,1,1,alpha)：找不到就把颜色当无操作。 */
-	private static void shade(float alpha) {
-		if (shaderColor == null) {
-			return;
-		}
-		try {
-			shaderColor.invoke(null, 1.0F, 1.0F, 1.0F, alpha);
-		} catch (Throwable ignored) {
-		}
+	/** 把 ARGB 颜色的 alpha 乘上 {@code factor}（0~1），用来做淡入淡出。 */
+	private static int withAlpha(int argb, float factor) {
+		int alpha = (argb >>> 24) & 0xFF;
+		int scaled = Math.max(0, Math.min(255, Math.round(alpha * clamp01(factor))));
+		return (scaled << 24) | (argb & 0x00FFFFFF);
 	}
 
 	/** 按方法名 + 精确参数类型找一次，之后一直用缓存。 */
@@ -265,12 +277,6 @@ public final class NotifyBackend implements Notifications.Backend {
 		// Component.isAssignableFrom(实际) 判断——那是反方向，会匹配失败让整条通知消失。
 		fontWidth = findAcceptingComponent(font, "width", int.class,
 				new Class<?>[] { Component.class });
-		try {
-			shaderColor = Class.forName("com.mojang.blaze3d.systems.RenderSystem")
-					.getMethod("setShaderColor", float.class, float.class, float.class, float.class);
-		} catch (Throwable ignored) {
-			shaderColor = null;
-		}
 	}
 
 	/** 找 public 方法，参数类型必须逐个精确相等。null 表示该位任意。 */

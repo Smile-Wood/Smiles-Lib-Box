@@ -60,9 +60,8 @@ public abstract class LibNotificationsScreenMixin {
 			return;
 		}
 		//?}
-		// 分层由 NotifyBackend 自己负责（1.21.8+ 会调 nextStratum 单独占一层），
-		// 这里只把图形对象交给它 —— 放在界面渲染的最后不等于「在下一层」，
-		// 同层内的文字仍可能被重排到通知上面
+		// 分层完全交给 NotifyBackend：它会把底框与文字各开一层（1.21.8+ 的
+		// 渲染状态会重排同层内容，只靠「画在最后」保不住前后关系）。
 		Notifications.render(graphics, client.getWindow().getGuiScaledWidth(),
 				client.getWindow().getGuiScaledHeight());
 	}
