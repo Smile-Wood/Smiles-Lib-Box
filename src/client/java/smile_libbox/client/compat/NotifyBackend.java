@@ -26,7 +26,19 @@ public final class NotifyBackend implements Notifications.Backend {
 	/** 距左下角的边距（GUI 像素）。 */
 	private static final int MARGIN = 4;
 	private static final int LINE_HEIGHT = 9;
-	private static final int ROW_PITCH = 11;
+	/**
+	 * 底框相对文字的垂直余量（上下各一份）。
+	 *
+	 * <p>不是为了好看，是为了让 1.21.8+ 的分层能判通过：那一版用
+	 * {@code ScreenRectangle.encompasses} 决定文字要不要上浮到底框之上，
+	 * 而文字的边界来自字形实际墨迹（{@code Font.prepareText#bounds}），
+	 * 未必正好等于 {@code top + LINE_HEIGHT}。贴着画就可能差一个像素判不过，
+	 * 文字又掉回色块同层 —— 也就是继续糊着。留 2px 是原版
+	 * {@code drawStringWithBackdrop} 的同款保险。</p>
+	 */
+	private static final int BG_PAD = 2;
+	/** 行距要容得下「底框高度 + 一点缝」，否则相邻两条的底框会互相压。 */
+	private static final int ROW_PITCH = LINE_HEIGHT + BG_PAD * 2 + 1;
 	/** 聊天框同款半透明黑底；打开 GUI 时最多只留 1 条，避免遮住界面文字。 */
 	private static final int BG_COLOR = 0x80000000;
 	private static final int TEXT_COLOR = 0xFFFFFFFF;
@@ -148,9 +160,13 @@ public final class NotifyBackend implements Notifications.Backend {
 			// 第一个文字的矩形落在别的行、包围不了，导航就会把它退回更早的层，
 			// 结果文字和别人的底框混排 —— 也就是看起来糊在一起。
 			// 配置列表没这个问题，是因为它的底板是一整块大矩形，把所有行都包住了。
+			//
+			// 底框四边都留 {@link #BG_PAD} 的余量（原版 drawStringWithBackdrop 同款）：
+			// 上浮判定用的是 ScreenRectangle.encompasses，必须让底框真的把文字框住，
+			// 而文字矩形的边界由字形墨迹算出，未必正好等于 top + LINE_HEIGHT。
 			for (Layout layout : layouts) {
-				fill.invoke(graphics, layout.x - 2, layout.top - 2,
-						layout.x + layout.width + 2, layout.top + LINE_HEIGHT,
+				fill.invoke(graphics, layout.x - BG_PAD, layout.top - BG_PAD,
+						layout.x + layout.width + BG_PAD, layout.top + LINE_HEIGHT + BG_PAD,
 						withAlpha(BG_COLOR, layout.alpha));
 				drawString.invoke(graphics, font, layout.text, layout.x, layout.top,
 						withAlpha(TEXT_COLOR, layout.alpha), false);
