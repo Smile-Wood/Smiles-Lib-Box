@@ -589,17 +589,31 @@ public final class VersionedScreen extends Screen implements UiHost {
 	 * <p>显示文字就是当前数值 —— 这和 masa 系把值画在滑条里是同一个位置，
 	 * 但用的是原版贴图与高亮状态。</p>
 	 *
-	 * <p><b>步长吸附：</b>原版滑条只认 0~1 的连续比例，所以「只能停在支持的值上」
-	 * 必须在这里把它掰回来 —— 拖动时 {@code applyValue()} 先把当前比例换算成整数、
-	 * 吸附到最近的 {@code min + n * step}，再把比例写回吸附后的位置。于是滑钮既不会
-	 * 停在两档之间，值也不会是中间值，和原版的离散滑条手感一致。</p>
+	 * <p><b>档位：</b>原版滑条只认 0~1 的连续比例，所以「只能停在支持的值上」必须
+	 * 在这里把它掰回来。档位表与 {@code ConfigSpec.Row#steps()} 完全同构：
+	 * {@code min, min+step, …, max}，末尾那段不足一格的残档也算合法落点
+	 * （{@code 1~50} 步长 2 时滑到头就是 50，不会卡在 49）。拖动时先吸到最近档位，
+	 * 再把比例写回档位，滑钮就不会停在两档之间。</p>
+	 *
+	 * <p><b>方向键：</b>原版要求先按回车把滑条切进「可改值」状态，左右键才生效，而且
+	 * 每按一次只挪 {@code 1/(width-8)} 的比例 —— 在吸附之后这个位移通常不足半格，
+	 * 会被自己掰回原值，看起来像「按了没反应」。这里直接接管：只要这颗滑条拿到了焦点
+	 * （点击或 Tab 选中都算），左右键就是「退一档 / 进一档」，按住 Shift 一次走五档。</p>
 	 */
 	private static final class Slider extends AbstractSliderButton {
 
+		/** GLFW 的左右方向键码：跨版本都是这两个（26.2 也没改）。 */
+		private static final int KEY_LEFT = 263;
+		private static final int KEY_RIGHT = 262;
+		/** 按住 Shift 一次走这么多档，长值域的滑条不用按到手酸。 */
+		private static final int FAST_STEPS = 5;
+
 		private final int min;
 		private final int max;
-		/** 档位间隔；{@code <= 1} 表示任意整数都可停。 */
+		/** 档位间隔，恒 {@code >= 1}；由 {@code ConfigSpec.Row#stepInt()} 算好后传进来。 */
 		private final int step;
+		/** 档位表（含末尾残档），建一次复用：每次渲染都算一遍没必要。 */
+		private final int[] stops;
 		private final IntConsumer onChange;
 		/** 外部设值时置位，避免把「刷新显示」当成一次用户拖动。 */
 		private boolean silent;
@@ -611,60 +625,163 @@ public final class VersionedScreen extends Screen implements UiHost {
 			this.min = min;
 			this.max = Math.max(min, max);
 			this.step = Math.max(1, step);
+			this.stops = buildStops(this.min, this.max, this.step);
 			this.onChange = onChange;
-			// 初值不一定落在档位上（配置里手改过）：先掰到档位再显示
-			this.value = this.snappedRatio();
 			this.updateMessage();
+		}
+
+		/** 与 {@code ConfigSpec.Row#steps()} 同一套规则：等距档位 + 末尾「到顶」档。 */
+		private static int[] buildStops(int min, int max, int step) {
+			int span = max - min;
+			if (span <= 0) {
+				return new int[] { min };
+			}
+			int full = span / step;
+			boolean tail = full * step < span;
+			int[] values = new int[full + 1 + (tail ? 1 : 0)];
+			for (int i = 0; i <= full; i++) {
+				values[i] = min + i * step;
+			}
+			if (tail) {
+				values[values.length - 1] = max;
+			}
+			return values;
 		}
 
 		private static double ratio(int value, int min, int max) {
 			return max <= min ? 0.0 : (double) (value - min) / (double) (max - min);
 		}
 
-		/** 当前比例对应的整数，按步长吸附后再钳进 {@code [min, max]}。 */
-		int intValue() {
-			int raw = this.min + (int) Math.round(this.value * (double) (this.max - this.min));
-			if (this.step <= 1) {
-				return Math.max(this.min, Math.min(this.max, raw));
-			}
-			int snapped = this.min
-					+ (int) Math.round((double) (raw - this.min) / this.step) * this.step;
-			if (snapped > this.max) {
-				// 上界不一定正好是个档位（min=1, step=7, max=50 → 最后一个是 43）
-				snapped = this.min + (this.max - this.min) / this.step * this.step;
-			}
-			return Math.max(this.min, snapped);
+		/** 当前比例对应的整数，钳在 {@code [min, max]}。 */
+		private int current() {
+			int span = this.max - this.min;
+			int raw = this.min + (int) Math.round(this.value * (double) span);
+			return Math.max(this.min, Math.min(this.max, raw));
 		}
 
-		/** 吸附后的整数折算回 0~1 比例，滑钮就画在档位上。 */
-		private double snappedRatio() {
-			return ratio(this.intValue(), this.min, this.max);
+		/** 离给定值最近的档位。 */
+		private int nearest(int value) {
+			int clamped = Math.max(this.min, Math.min(this.max, value));
+			int best = clamped;
+			int bestDiff = Integer.MAX_VALUE;
+			for (int candidate : this.stops) {
+				int diff = Math.abs(candidate - clamped);
+				if (diff < bestDiff) {
+					bestDiff = diff;
+					best = candidate;
+				}
+			}
+			return best;
 		}
 
-		/** 外部改值：只刷新显示，不回调。 */
+		/** 给定值在档位表里的下标。 */
+		private int indexOf(int value) {
+			int best = 0;
+			int bestDiff = Integer.MAX_VALUE;
+			for (int i = 0; i < this.stops.length; i++) {
+				int diff = Math.abs(this.stops[i] - value);
+				if (diff < bestDiff) {
+					bestDiff = diff;
+					best = i;
+				}
+			}
+			return best;
+		}
+
+		/**
+		 * 方向键走档：改值 + 回调，返回是否消费了这次按键。
+		 *
+		 * <p>按「档位下标」位移，而不是在比例上加 {@code 1/(width-8)} —— 后者在吸附
+		 * 之后通常不足半格，会被掰回原值，表现成「按了没反应」。当前值不在档位上时，
+		 * 从它最近的那一档起算，一次按键必定落到相邻档位。</p>
+		 */
+		private boolean stepBy(int dir, int count) {
+			if (!this.active || this.stops.length <= 1) {
+				return false;
+			}
+			int from = this.indexOf(this.nearest(this.current()));
+			int target = Math.max(0, Math.min(this.stops.length - 1, from + dir * count));
+			int next = this.stops[target];
+			if (next == this.current()) {
+				// 已经在两端：吃掉按键，别让它顺手把焦点挪到别的控件上
+				return true;
+			}
+			this.silent = true;
+			this.value = ratio(next, this.min, this.max);
+			this.silent = false;
+			this.updateMessage();
+			if (this.onChange != null) {
+				this.onChange.accept(next);
+			}
+			return true;
+		}
+
+		/** 左右方向键 → 退一档 / 进一档；Shift 一次走五档。返回是否消费了这次按键。 */
+		private boolean handleArrow(int keyCode, boolean shiftKey) {
+			int dir = keyCode == KEY_LEFT ? -1 : keyCode == KEY_RIGHT ? 1 : 0;
+			if (dir == 0) {
+				return false;
+			}
+			this.stepBy(dir, shiftKey ? FAST_STEPS : 1);
+			return true;
+		}
+
+		//? if >=1.21.9 {
+		/*@Override
+		public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
+			// 事件自带修饰键（InputWithModifiers#hasShiftDown），不必再问 Screen
+			if (this.handleArrow(event.key(), event.hasShiftDown())) {
+				return true;
+			}
+			return super.keyPressed(event);
+		}
+		*/
+		//?} else {
+		@Override
+		public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+			// GLFW_MOD_SHIFT = 0x01；老版本的事件不带修饰键对象，查一次静态键盘状态兜底
+			boolean shiftKey = (modifiers & 0x01) != 0
+					|| net.minecraft.client.gui.screens.Screen.hasShiftDown();
+			if (this.handleArrow(keyCode, shiftKey)) {
+				return true;
+			}
+			return super.keyPressed(keyCode, scanCode, modifiers);
+		}
+		//?}
+
+		/**
+		 * 外部改值（重置、从数字框提交、切页刷新）：如实显示，不吸附也不回调。
+		 *
+		 * <p>打开界面不该把配置里已有的 123 悄悄改成 124，所以这里原样收下；
+		 * 玩家真的拖动或按方向键时，才由 {@link #applyValue()} / {@link #stepBy(int, int)}
+		 * 落到档位上。</p>
+		 */
 		void setIntValue(int value) {
 			this.silent = true;
-			this.value = ratio(value, this.min, this.max);
-			this.value = this.snappedRatio();
+			this.value = ratio(Math.max(this.min, Math.min(this.max, value)), this.min, this.max);
 			this.silent = false;
 			this.updateMessage();
 		}
 
+		/** 显示的就是当前值，和旁边的数字框始终一致。 */
 		@Override
 		protected void updateMessage() {
-			this.setMessage(Component.literal(String.valueOf(this.intValue())));
+			this.setMessage(Component.literal(String.valueOf(this.current())));
 		}
 
 		@Override
 		protected void applyValue() {
-			// 先算出吸附后的值，再把比例掰回去：这一步决定了滑钮停在档位上，
-			// 而不是「值是 5、滑钮停在 4.3」。直接写字段不会再次触发 applyValue。
-			int snapped = this.intValue();
-			this.value = ratio(snapped, this.min, this.max);
-			if (this.silent || this.onChange == null) {
+			if (this.silent) {
 				return;
 			}
-			this.onChange.accept(snapped);
+			// 真正的拖动：吸到最近档位，并把比例掰回档位，滑钮不停在两档之间
+			int snapped = this.nearest(this.current());
+			this.silent = true;
+			this.value = ratio(snapped, this.min, this.max);
+			this.silent = false;
+			if (this.onChange != null) {
+				this.onChange.accept(snapped);
+			}
 		}
 	}
 

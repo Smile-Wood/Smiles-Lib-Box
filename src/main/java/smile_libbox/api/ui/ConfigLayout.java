@@ -184,7 +184,7 @@ public final class ConfigLayout {
 				int max = number(row, "max", 100);
 				int fallback = clamp(number(row, "default", min), min, max);
 				int current = values == null ? fallback : clamp(values.getInt(key, fallback), min, max);
-				int step = number(row, "step", 1);
+				int step = step(row);
 				page.slider(key, label, tooltip, current, min, max, fallback, step,
 						values == null ? null : value -> values.setInt(key, value));
 				// 可选：数字输入框的合法性正则，缺省用 ConfigSpec.Row 的整数默认正则
@@ -204,7 +204,7 @@ public final class ConfigLayout {
 				int max = number(row, "max", 100);
 				int fallback = clamp(number(row, "default", min), min, max);
 				int current = values == null ? fallback : clamp(values.getInt(key, fallback), min, max);
-				int step = number(row, "step", 1);
+				int step = step(row);
 				page.number(key, label, tooltip, current, min, max, fallback, step,
 						values == null ? null : value -> values.setInt(key, value));
 				applyRegex(page.last(), row);
@@ -215,7 +215,7 @@ public final class ConfigLayout {
 				int max = number(row, "max", 100);
 				int fallback = clamp(number(row, "default", min), min, max);
 				int current = values == null ? fallback : clamp(values.getInt(key, fallback), min, max);
-				int step = number(row, "step", 1);
+				int step = step(row);
 				page.sliderOnly(key, label, tooltip, current, min, max, fallback, step,
 						values == null ? null : value -> values.setInt(key, value));
 				applyRegex(page.last(), row);
@@ -358,6 +358,32 @@ public final class ConfigLayout {
 			return element == null || element.isJsonNull() ? fallback : element.getAsBoolean();
 		} catch (RuntimeException e) {
 			return fallback;
+		}
+	}
+
+	/**
+	 * 读取 {@code "step"}：缺省或写成 {@code "auto"} 都返回 {@code 0}，交给
+	 * {@link ConfigSpec.Row#autoStep()} 按值域自动挑档位；写数字就是显式步长。
+	 *
+	 * <p>以前缺省是 1，等于把「逐整数」当成默认，3600 秒这种跨度要按上千次方向键；
+	 * 现在缺省交给自动，模组只写 {@code min / max} 即可。</p>
+	 */
+	private static int step(JsonObject object) {
+		JsonElement element = object.get("step");
+		if (element == null || element.isJsonNull()) {
+			return 0;
+		}
+		try {
+			if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
+				String text = element.getAsString().trim();
+				if (text.isEmpty() || "auto".equalsIgnoreCase(text)) {
+					return 0;
+				}
+				return Integer.parseInt(text);
+			}
+			return element.getAsInt();
+		} catch (RuntimeException notANumber) {
+			return 0;
 		}
 	}
 

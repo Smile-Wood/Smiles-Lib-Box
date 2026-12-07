@@ -148,15 +148,18 @@ public final class ConfigSpec {
 			return this;
 		}
 
-		/** 整数滑条。 */
+		/** 整数滑条。步长按值域自动算（见 {@link Row#autoStep()}）。 */
 		public Page slider(String key, String label, String tooltip, int value, int min, int max,
 				int defaultValue, Consumer<Integer> save) {
-			return this.slider(key, label, tooltip, value, min, max, defaultValue, 1, save);
+			return this.slider(key, label, tooltip, value, min, max, defaultValue, 0, save);
 		}
 
 		/**
 		 * 整数滑条，带步长。滑块只能停在 {@code min + n * step} 的位置上，
 		 * 值域里能表示的不同数值就是 {@code (max - min) / step + 1} 个。
+		 *
+		 * <p>{@code step <= 0} 表示<b>自动</b>：按 {@code max - min} 的跨度挑一个能让
+		 * 档位数保持在 20 上下的整齐步长，跨度越小步长越细。</p>
 		 */
 		public Page slider(String key, String label, String tooltip, int value, int min, int max,
 				int defaultValue, int step, Consumer<Integer> save) {
@@ -164,9 +167,11 @@ public final class ConfigSpec {
 			row.key = key;
 			row.min = min;
 			row.max = max;
-			row.intStep = Math.max(1, step);
-			row.intValue = row.snapToStep(value);
-			row.intDefault = row.snapToStep(defaultValue);
+			row.intStep = Math.max(0, step);
+			// 这里只夹到范围、不吸附：boxOnly / sliderOnly 是链式后设的，
+			// 「要不要吸附」得等行定型后由 ConfigScreen 调 normalize() 决定
+			row.intValue = row.clamp(value);
+			row.intDefault = row.clamp(defaultValue);
 			row.intSave = save;
 			this.rows.add(row);
 			return this;
@@ -529,7 +534,13 @@ public final class ConfigSpec {
 		public int intValue;
 		public int min;
 		public int max;
-		public int intStep = 1;
+		/**
+		 * 滑块步长；{@code 0} 表示按值域自动算（{@link #autoStep()}）。
+		 *
+		 * <p>自动档是缺省：模组只给 {@code min / max}，库按跨度挑一个整齐的步长，
+		 * 保证滑条的档位数既有手感（不会一格跨越半个值域）又不会多到拖不准。</p>
+		 */
+		public int intStep = 0;
 		public int intDefault;
 		public Consumer<Integer> intSave;
 		/** 字符串行的当前值与默认值（{@link Kind#STRING}）。 */
@@ -652,42 +663,183 @@ public final class ConfigSpec {
 		}
 
 		/**
-		 * 设置滑块步长（只对 {@link Kind#SLIDER} 生效）。滑块只能停在
-		 * {@code min + n * step} 的位置上，值域里能表示的不同数值就是
-		 * {@code (max - min) / step + 1} 个。
+		 * 显式设置滑块步长（只对 {@link Kind#SLIDER} 生效）。滑块只能停在
+		 * {@code min + n * step} 的位置上。
 		 *
-		 * <p>缺省 {@code step = 1}，即任意整数都可停。传 {@code step <= 0} 视为 1。</p>
+		 * <p>不调用就是<b>自动</b>：库按 {@code max - min} 挑一个整齐步长，
+		 * 见 {@link #autoStep()}。传 {@code step <= 0} 表示退回自动。</p>
 		 *
-		 * <p>在行已经建好之后再调也安全：当前值与默认值会一起被吸附到合法档位上。</p>
+		 * <p>只改档位、不动当前值 —— 打开界面不能顺手把配置里已有的数字改掉，
+		 * 当前值要等玩家真的拖动或按方向键时才落到档位上。</p>
 		 */
 		public Row step(int step) {
-			if (this.kind == Kind.SLIDER && step > 0) {
-				this.intStep = step;
-				this.intValue = this.snapToStep(this.intValue);
+			if (this.kind == Kind.SLIDER) {
+				this.intStep = Math.max(0, step);
 				this.intDefault = this.snapToStep(this.intDefault);
 			}
 			return this;
 		}
 
 		/**
-		 * 把任意整数值对齐到最近的合法档位（{@code min + n * step}），并钳在
-		 * {@code [min, max]} 内。
+		 * 把值收进 {@code [min, max]}，不做档位吸附。
+		 */
+		public int clamp(int value) {
+			return Math.max(this.min, Math.min(this.max, value));
+		}
+
+		/**
+		 * 行定型后的收尾：只把默认值吸附到合法档位（重置键必须落到能停的档位上）。
 		 *
-		 * <p>注意 {@code max} 本身<b>不一定</b>是档位：{@code min=1, step=7, max=50}
-		 * 的最后一个合法值是 43，这时 49 会被吸到 43，而不是留在 49 这个「支持之外」的值上。</p>
+		 * <p><b>当前值不吸附</b>：配置里可能存着 123 而自动步长是 2，打开界面就把 123
+		 * 改成 124 属于静默改配置。滑条会先把滑钮画在最近的档位上，等玩家真的拖动或按
+		 * 方向键时才落到档位。</p>
+		 *
+		 * <p>必须在 {@link #boxOnly()} / {@link #sliderOnly()} 这些链式修饰<b>之后</b>调，
+		 * 因为 {@code stepInt()} 要看它们决定步长。界面在每次重建行时调一次。</p>
+		 */
+		public Row normalize() {
+			if (this.kind == Kind.SLIDER) {
+				this.intValue = this.clamp(this.intValue);
+				this.intDefault = this.snapToStep(this.intDefault);
+			}
+			return this;
+		}
+
+		/**
+		 * 实际生效的步长：显式指定就照用，没指定（{@code 0}）就按值域自动算。
+		 */
+		public int stepInt() {
+			// 纯输入框的行没有滑条，步长恒 1：手填的任意整数都是合法值
+			if (this.kind == Kind.SLIDER && this.onlyBox()) {
+				return 1;
+			}
+			return this.intStep > 0 ? this.intStep : this.autoStep();
+		}
+
+		/**
+		 * 按 {@code max - min} 的跨度挑一个「整齐」的步长，让档位数落在 20 上下。
+		 *
+		 * <p>候选只有 1 / 2 / 5 × 10ⁿ 这种整齐数（和原版音量滑条的手感一致），
+		 * 从中选档位数最接近 20 的那个：跨度 5 → 每格 1（6 档）、跨度 50 → 每格 2（26 档）、
+		 * 跨度 150 → 每格 10（16 档）、跨度 3600 → 每格 200（19 档）。</p>
+		 *
+		 * <p>这样模组只写 {@code min / max} 就得到一个既能拖、又能一眼看出「一格是多少」
+		 * 的滑条，不必自己算步长；方向键按档位走，不会按几千次才到顶。</p>
+		 */
+		public int autoStep() {
+			int span = this.max - this.min;
+			if (span <= 0) {
+				return 1;
+			}
+			int target = 20;
+			int best = 1;
+			int bestDiff = Integer.MAX_VALUE;
+			// 1 / 2 / 5 × 10ⁿ：逐量级比较，超过跨度就停
+			for (long magnitude = 1; magnitude <= span; magnitude *= 10L) {
+				for (int multiplier : new int[] { 1, 2, 5 }) {
+					long candidate = magnitude * multiplier;
+					if (candidate > span) {
+						continue;
+					}
+					int count = (int) (span / candidate) + 1;
+					int diff = Math.abs(count - target);
+					// 同样接近时保留更小的步长：档位更细，方向键的作用更明显
+					if (diff < bestDiff) {
+						bestDiff = diff;
+						best = (int) candidate;
+					}
+				}
+			}
+			return Math.max(1, best);
+		}
+
+		/**
+		 * 档位表：{@code min, min+step, min+2*step, ……, max}。
+		 *
+		 * <p>关键点是<b>最后一个档位永远是 {@code max}</b>：自动步长未必整除跨度
+		 * （{@code 1~50} 自动取 2），如果只认整除出来的档位，滑到最右会停在 49，
+		 * 永远够不到 50 —— 玩家看不出原因，只会觉得滑条坏了。原版音量滑条也是
+		 * 「满格就是最大值」，这里照同一套语义。</p>
+		 */
+		public int[] steps() {
+			int step = this.stepInt();
+			int span = this.max - this.min;
+			if (span <= 0) {
+				return new int[] { this.min };
+			}
+			int full = span / step;                    // 完整的格数
+			boolean tail = full * step < span;         // 末尾有没有一段不足一格的残档
+			int count = full + 1 + (tail ? 1 : 0);
+			int[] values = new int[count];
+			for (int i = 0; i < full + 1; i++) {
+				values[i] = this.min + i * step;
+			}
+			if (tail) {
+				values[count - 1] = this.max;
+			}
+			return values;
+		}
+
+		/** 这一行总共能停多少个档位（含两端）；值域无效时返回 1。 */
+		public int stepCount() {
+			return this.steps().length;
+		}
+
+		/**
+		 * 把任意整数值对齐到最近的合法档位，并钳在 {@code [min, max]} 内。
+		 *
+		 * <p>「最近」按 {@link #steps()} 表逐个比较 —— 末尾那段残档（如 1~50 的 50）
+		 * 也是合法落点，{@code 49} 会吸到 50 而不是退回 48。</p>
 		 */
 		public int snapToStep(int value) {
-			int clamped = Math.max(this.min, Math.min(this.max, value));
-			if (this.intStep <= 1) {
+			int clamped = this.clamp(value);
+			int step = this.stepInt();
+			if (step <= 1) {
+				// 逐整数就没有残档问题，直接返回（也省掉建表的开销）
 				return clamped;
 			}
-			int steps = (int) Math.round((double) (clamped - this.min) / this.intStep);
-			int result = this.min + steps * this.intStep;
-			if (result > this.max) {
-				// 越过上界：退到最后那个完整档位，别把非档位的 max 当成合法值
-				result = this.min + (this.max - this.min) / this.intStep * this.intStep;
+			int best = clamped;
+			int bestDiff = Integer.MAX_VALUE;
+			for (int candidate : this.steps()) {
+				int diff = Math.abs(candidate - clamped);
+				if (diff < bestDiff) {
+					bestDiff = diff;
+					best = candidate;
+				}
 			}
-			return Math.max(this.min, result);
+			return best;
+		}
+
+		/** 当前值在档位表里的下标。 */
+		public int stepIndex() {
+			int[] values = this.steps();
+			int snapped = this.snapToStep(this.intValue);
+			int best = 0;
+			int bestDiff = Integer.MAX_VALUE;
+			for (int i = 0; i < values.length; i++) {
+				int diff = Math.abs(values[i] - snapped);
+				if (diff < bestDiff) {
+					bestDiff = diff;
+					best = i;
+				}
+			}
+			return best;
+		}
+
+		/**
+		 * 按档位往前走 / 往后退，返回落在档位表里的新值。
+		 *
+		 * <p>方向键改值就走它：以「档位下标」为单位移动，所以哪怕当前值不在档位上
+		 * （配置里手填过），一次按键也一定落在相邻档位，不会原地不动。</p>
+		 */
+		public int stepBy(int delta) {
+			int[] values = this.steps();
+			int from = this.stepIndex();
+			if (values.length <= 1 || delta == 0) {
+				return values[from];
+			}
+			int next = Math.max(0, Math.min(values.length - 1, from + delta));
+			return values[next];
 		}
 
 		/** 循环按钮：当前按钮文字（已翻译），字典为空时给省略号。 */

@@ -449,8 +449,9 @@ public final class ConfigScreen implements UiScreen {
 					break;
 				}
 				case SLIDER: {
-					// 初始值对齐到步长，确保滑条起始位置就在合法档位上
-					row.intValue = row.snapToStep(row.intValue);
+					// 行已定型（boxOnly/sliderOnly 都设完了）：数值吸附到合法档位。
+					// 纯输入框的行不吸附，手填 301 秒不该被悄悄改成 300 秒
+					row.normalize();
 					if (row.onlyBox()) {
 						// 只要输入框：滑条与切换键都不建，控件列整条交给数字框。
 						// numberMode 常开 = 输入框一直可见（没有「切回滑条」这一步）。
@@ -466,12 +467,12 @@ public final class ConfigScreen implements UiScreen {
 						// 只要滑块：控件列整条给滑条，不建切换键与输入框。
 						slot.mainId = this.host.slider(controlX, 0, this.configWidth, WIDGET_H,
 								String.valueOf(row.intValue), row.intValue, row.min, row.max,
-								row.intStep, value -> this.slide(row, slot, value));
+								row.stepInt(), value -> this.slideStepped(row, slot, value));
 						break;
 					}
 					slot.mainId = this.host.slider(controlX, 0, this.sliderWidth, WIDGET_H,
 							String.valueOf(row.intValue), row.intValue, row.min, row.max,
-							row.intStep, value -> this.slide(row, slot, value));
+							row.stepInt(), value -> this.slideStepped(row, slot, value));
 					slot.switchId = this.host.button(controlX + this.sliderWidth + SWITCH_GAP, 0,
 							SWITCH_W, WIDGET_H, SWITCH_TO_NUMBER, () -> this.toggleNumber(slot));
 					slot.numberId = this.host.numberBox(controlX, 0, this.sliderWidth, WIDGET_H,
@@ -921,19 +922,37 @@ public final class ConfigScreen implements UiScreen {
 		this.refreshResetState(row, slot);
 	}
 
+	/**
+	 * 滑条拖动 / 方向键改值：吸附到合法档位后写回。
+	 *
+	 * <p>滑条本身已经把值停在档位上了，这里再吸附一次是兜底（比如程序直接调
+	 * {@code slideStepped} 时传了中间值）。</p>
+	 */
+	private void slideStepped(ConfigSpec.Row row, Slot slot, int value) {
+		this.applyInt(row, slot, row.snapToStep(value));
+	}
+
+	/**
+	 * 数字输入框提交：只夹到 {@code [min, max]}，<b>不吸附</b>。
+	 *
+	 * <p>输入框存在的意义就是「滑条拖不准时精确填」：自动步长可能是 2 或 200，
+	 * 但玩家填 301 秒就该存 301 秒。滑钮会画到最近档位附近，值仍是填进去的那个。</p>
+	 */
 	private void slide(ConfigSpec.Row row, Slot slot, int value) {
-		int clamped = row.snapToStep(value);
-		if (clamped == row.intValue) {
+		this.applyInt(row, slot, row.clamp(value));
+	}
+
+	private void applyInt(ConfigSpec.Row row, Slot slot, int value) {
+		if (value == row.intValue) {
 			return;
 		}
-		row.intValue = clamped;
+		row.intValue = value;
 		if (row.intSave != null) {
-			row.intSave.accept(clamped);
+			row.intSave.accept(value);
 		}
 		this.refreshResetState(row, slot);
-		// 把滑条显示拉回到对齐后的档位，避免拖动时停在非步长位置
 		if (slot != null && slot.mainId >= 0) {
-			this.host.sliderValue(slot.mainId, clamped);
+			this.host.sliderValue(slot.mainId, value);
 		}
 	}
 
