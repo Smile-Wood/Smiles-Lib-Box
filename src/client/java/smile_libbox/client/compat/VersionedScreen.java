@@ -46,6 +46,31 @@ public final class VersionedScreen extends Screen implements UiHost {
 	private final Map<Integer, Slider> sliders = new HashMap<>();
 	private int nextButtonId = 1;
 
+	/**
+	 * 创建顺序的控件表。
+	 *
+	 * <p>不调 {@code addRenderableWidget}，改调 {@code addWidget}：控件仍然进
+	 * {@code children}（点击、键盘、Tab 导航、焦点全部照旧由原版派发），但**不进**
+	 * {@code renderables} —— 绘制由本类自己按顺序来。原因是原版 {@code Screen#render}
+	 * 会整屏平铺遍历，没有裁剪这一层，列表一旦像素级滚动，滚出可视区的行就会把右侧
+	 * 按钮糊到页签和底栏上（左侧标签走画布裁剪，所以看着正常）。</p>
+	 */
+	private final List<AbstractWidget> order = new ArrayList<>();
+	/** 跟列表一起滚动的控件（行内滑块 / 按钮 / 输入框），绘制时统一裁在列表矩形里。 */
+	private final List<AbstractWidget> listWidgets = new ArrayList<>();
+	/** 列表可视区（屏幕坐标）。由界面每帧同步，用于裁剪行内控件与拦截列表外的点击。 */
+	private int listLeft;
+	private int listTop;
+	private int listRight;
+	private int listBottom;
+
+	/** 本帧的画布：{@link #panel} 之类没有参数可传的绘制要用它。 */
+	//? if >=26.2 {
+	/*private GuiGraphicsExtractor currentGraphics;
+	*///?} else {
+	private GuiGraphics currentGraphics;
+	//?}
+
 	/** 本帧要显示的原版 tooltip；由 {@link #tooltip} 记下，render 末尾统一画。 */
 	private List<UiTooltip> pendingTipLines;
 	private int pendingTipX;
@@ -83,15 +108,205 @@ public final class VersionedScreen extends Screen implements UiHost {
 		return this.font.width(value == null ? "" : value);
 	}
 
+	/**
+	 * 登记一个控件：进 {@code children}（事件照旧由原版派发），但不进 {@code renderables}。
+	 *
+	 * <p>{@code Screen#render} 只遍历 {@code renderables}，没有裁剪；把绘制权收回来是为了
+	 * 让列表里的控件能被裁进可视区。{@code addWidget} 正好只加 {@code children} 与
+	 * {@code narratables}，是所有节点都有的方法，不必按版本分支。</p>
+	 */
+	private void register(AbstractWidget widget) {
+		this.addWidget(widget);
+		this.order.add(widget);
+	}
+
+	/**
+	 * 画全部控件：先按创建顺序画不随列表滚动的（页签、底栏按钮），再画行内的。
+	 *
+	 * <p>不调 {@code super.render} 有两个原因：</p>
+	 * <ol>
+	 *   <li>控件都已经从 {@code renderables} 摘掉了，{@code super} 只会遍历一张空表；</li>
+	 *   <li>1.20.4 ~ 1.21.5 的 {@code Screen#render} 开头会自己再画一次背景 —— 那会把
+	 *       刚画好的列表底板和标签整片盖掉。背景已经由 {@code renderBackgroundCompat}
+	 *       画过一次，顺序必须自己掌握。</li>
+	 * </ol>
+	 */
+	//? if >=26.2 {
+	/*private void drawWidgets(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
+			float partialTick) {
+		for (AbstractWidget widget : this.order) {
+			if (widget.visible && !this.listWidgets.contains(widget)) {
+				widget.extractRenderState(graphics, mouseX, mouseY, partialTick);
+			}
+		}
+		this.drawListWidgets(graphics, mouseX, mouseY, partialTick);
+	}
+	*///?} else {
+	private void drawWidgets(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+		for (AbstractWidget widget : this.order) {
+			if (widget.visible && !this.listWidgets.contains(widget)) {
+				widget.render(graphics, mouseX, mouseY, partialTick);
+			}
+		}
+		this.drawListWidgets(graphics, mouseX, mouseY, partialTick);
+	}
+	//?}
+
+	/**
+	 * 行内控件：套上列表矩形的裁剪再画。
+	 *
+	 * <p>顺带补一层「控件自己探出列表」的判断 —— 原版 {@code AbstractWidget#render}
+	 * 对屏幕坐标也会做一次相交检查，但那是整屏范围，列表边界得由这里给。</p>
+	 */
+	//? if >=26.2 {
+	/*private void drawListWidgets(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
+			float partialTick) {
+		if (this.listWidgets.isEmpty() || this.listRight <= this.listLeft
+				|| this.listBottom <= this.listTop) {
+			return;
+		}
+		graphics.enableScissor(this.listLeft, this.listTop, this.listRight, this.listBottom);
+		for (AbstractWidget widget : this.listWidgets) {
+			if (widget.visible && this.intersectsList(widget)) {
+				widget.extractRenderState(graphics, mouseX, mouseY, partialTick);
+			}
+		}
+		graphics.disableScissor();
+	}
+	*///?} else {
+	private void drawListWidgets(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+		if (this.listWidgets.isEmpty() || this.listRight <= this.listLeft
+				|| this.listBottom <= this.listTop) {
+			return;
+		}
+		graphics.enableScissor(this.listLeft, this.listTop, this.listRight, this.listBottom);
+		for (AbstractWidget widget : this.listWidgets) {
+			if (widget.visible && this.intersectsList(widget)) {
+				widget.render(graphics, mouseX, mouseY, partialTick);
+			}
+		}
+		graphics.disableScissor();
+	}
+	//?}
+
+	/** 控件是否与列表可视区相交（完全滚出去的行直接跳过，省一次贴图）。 */
+	private boolean intersectsList(AbstractWidget widget) {
+		int x = widget.getX();
+		int y = widget.getY();
+		return x < this.listRight && x + widget.getWidth() > this.listLeft
+				&& y < this.listBottom && y + widget.getHeight() > this.listTop;
+	}
+
+	/** 鼠标是否在列表可视区里。列表外的点击不该落到行内控件上（行可能已滚出去）。 */
+	private boolean inList(double mouseX, double mouseY) {
+		if (this.listRight <= this.listLeft || this.listBottom <= this.listTop) {
+			return true;
+		}
+		return mouseX >= this.listLeft && mouseX <= this.listRight
+				&& mouseY >= this.listTop && mouseY <= this.listBottom;
+	}
+
+	/**
+	 * 鼠标落在列表外、但几何上压着某颗行内控件时，把这次点击吃掉。
+	 *
+	 * <p>行内控件的点击本身由原版派发（它们在 {@code children} 里，鼠标事件走那张表），
+	 * 不需要手动转发。问题只出在「半截行」上：行滚到列表边缘时控件会探出可视区，
+	 * 那块区域视觉上已经被裁掉了，但控件自己的矩形还在，点下去仍然有效 —— 表现就是
+	 * 「按钮悬在页签上还能按」。所以这里只做一件事：鼠标在列表外却压着行内控件时，
+	 * 直接返回 true 把它挡掉，不让事件继续传下去。</p>
+	 */
+	private boolean swallowOutsideList(double mouseX, double mouseY) {
+		if (this.inList(mouseX, mouseY)) {
+			return false;
+		}
+		for (AbstractWidget widget : this.listWidgets) {
+			if (widget.visible && mouseX >= widget.getX()
+					&& mouseX < widget.getX() + widget.getWidth()
+					&& mouseY >= widget.getY()
+					&& mouseY < widget.getY() + widget.getHeight()) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	@Override
 	public int button(int x, int y, int w, int h, String label, Runnable onPress) {
 		Button widget = Button.builder(Component.literal(label == null ? "" : label),
 				b -> onPress.run()).bounds(x, y, w, h).build();
-		this.addRenderableWidget(widget);
+		this.register(widget);
 		int id = this.nextButtonId++;
 		this.widgets.put(id, widget);
 		return id;
 	}
+
+	/**
+	 * 行内控件改用「宿主自己画」：从 {@code renderables} 摘掉，交给 {@link #listWidgets}。
+	 *
+	 * <p>摘掉之后它就不再被 {@code Screen#render} 整屏画了，也不再收原版的鼠标事件
+	 * （事件派发走 {@code children}，与 {@code renderables} 是两张表，这里要一起处理），
+	 * 全部由本类在列表矩形里裁剪后转交。</p>
+	 */
+	@Override
+	public void listWidget(int id) {
+		AbstractWidget widget = this.widgets.get(id);
+		if (widget != null && !this.listWidgets.contains(widget)) {
+			this.listWidgets.add(widget);
+		}
+	}
+
+	@Override
+	public void setListBounds(int left, int top, int right, int bottom) {
+		this.listLeft = left;
+		this.listTop = top;
+		this.listRight = right;
+		this.listBottom = bottom;
+	}
+
+	/**
+	 * 列表底板：平铺原版的泥土 / 菜单背景纹理。
+	 *
+	 * <p>直接复用原版的 {@code renderMenuBackground} —— 它在世界里用半透明版、在菜单用
+	 * 泥土版，与当前界面本来就一致，不必自己挑贴图（各版本的贴图名与 {@code blit}
+	 * 签名都不一样，自己画反而要开一堆版本分支）。缩放交给它自己算。</p>
+	 */
+	//? if >=26.2 {
+	/*@Override
+	public void panel(int x1, int y1, int x2, int y2) {
+		if (this.currentGraphics == null || x2 <= x1 || y2 <= y1) {
+			return;
+		}
+		this.currentGraphics.enableScissor(x1, y1, x2, y2);
+		this.extractMenuBackground(this.currentGraphics, x1, y1, x2 - x1, y2 - y1);
+		this.currentGraphics.disableScissor();
+	}
+	*///?} else {
+	//? if >=1.20.6 {
+	/*@Override
+	public void panel(int x1, int y1, int x2, int y2) {
+		if (this.currentGraphics == null && x2 <= x1) {
+			return;
+		}
+		this.currentGraphics.enableScissor(x1, y1, x2, y2);
+		this.renderMenuBackground(this.currentGraphics, x1, y1, x2 - x1, y2 - y1);
+		this.currentGraphics.disableScissor();
+	}
+	*///?} else {
+	@Override
+	public void panel(int x1, int y1, int x2, int y2) {
+		if (this.currentGraphics == null || x2 <= x1 || y2 <= y1) {
+			return;
+		}
+		// 1.20.1 / 1.20.4 只有整屏版的泥土背景：按 32px 平铺，比例与它内部一致（压到 0.25 亮度）
+		this.currentGraphics.enableScissor(x1, y1, x2, y2);
+		this.currentGraphics.setColor(0.25F, 0.25F, 0.25F, 1.0F);
+		this.currentGraphics.blit(Screen.BACKGROUND_LOCATION, x1, y1, x2 - x1, y2 - y1,
+				0.0F, 0.0F, x2 - x1, y2 - y1, 32, 32);
+		this.currentGraphics.setColor(1.0F, 1.0F, 1.0F, 1.0F);
+		this.currentGraphics.disableScissor();
+	}
+	//?}
+	//?}
 
 	@Override
 	public void buttonText(int id, String label) {
@@ -126,7 +341,7 @@ public final class VersionedScreen extends Screen implements UiHost {
 	public int slider(int x, int y, int w, int h, String label, int value, int min, int max,
 			int step, IntConsumer onChange) {
 		Slider widget = new Slider(x, y, w, h, label, value, min, max, step, onChange);
-		this.addRenderableWidget(widget);
+		this.register(widget);
 		int id = this.nextButtonId++;
 		this.widgets.put(id, widget);
 		this.sliders.put(id, widget);
@@ -165,7 +380,7 @@ public final class VersionedScreen extends Screen implements UiHost {
 		box.setHint(Component.literal(hint));
 		box.setValue(initial == null ? "" : initial);
 		box.setResponder(onChange);
-		this.addRenderableWidget(box);
+		this.register(box);
 		int id = this.nextButtonId++;
 		this.widgets.put(id, box);
 		return id;
@@ -207,7 +422,7 @@ public final class VersionedScreen extends Screen implements UiHost {
 	public int numberBox(int x, int y, int w, int h, String initial,
 			java.util.function.Consumer<String> onChange, Runnable onCommit) {
 		NumberBox box = new NumberBox(this.font, x, y, w, h, initial, onChange, onCommit);
-		this.addRenderableWidget(box);
+		this.register(box);
 		int id = this.nextButtonId++;
 		this.widgets.put(id, box);
 		return id;
@@ -225,6 +440,8 @@ public final class VersionedScreen extends Screen implements UiHost {
 	public void clearButtons() {
 		this.widgets.clear();
 		this.sliders.clear();
+		this.order.clear();
+		this.listWidgets.clear();
 		this.setFocused(null);
 		this.clearWidgets();
 	}
@@ -256,24 +473,30 @@ public final class VersionedScreen extends Screen implements UiHost {
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
 			float partialTick) {
 		this.pendingTipLines = null;
+		this.currentGraphics = graphics;
 		this.spec.render(new CanvasImpl(graphics, this.font), this, mouseX, mouseY, partialTick);
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-		// tooltip 必须盖在原版 widget 之上，放在 super 之后画
+		// 控件由本类按顺序画：行内控件裁在列表矩形里，其余照旧
+		this.drawWidgets(graphics, mouseX, mouseY, partialTick);
+		// tooltip 必须盖在原版 widget 之上，放在控件之后画
 		this.spec.renderOverlay(new CanvasImpl(graphics, this.font), this,
 				mouseX, mouseY, partialTick);
 		this.flushTooltip(graphics);
+		this.currentGraphics = null;
 	}
 	*///?} else {
 	@Override
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 		this.pendingTipLines = null;
+		this.currentGraphics = graphics;
 		this.renderBackgroundCompat(graphics, mouseX, mouseY, partialTick);
 		this.spec.render(new CanvasImpl(graphics, this.font), this, mouseX, mouseY, partialTick);
-		super.render(graphics, mouseX, mouseY, partialTick);
-		// tooltip 必须盖在原版 widget 之上，放在 super 之后画
+		// 控件由本类按顺序画：行内控件裁在列表矩形里，其余照旧
+		this.drawWidgets(graphics, mouseX, mouseY, partialTick);
+		// tooltip 必须盖在原版 widget 之上，放在控件之后画
 		this.spec.renderOverlay(new CanvasImpl(graphics, this.font), this,
 				mouseX, mouseY, partialTick);
 		this.flushTooltip(graphics);
+		this.currentGraphics = null;
 	}
 	//?}
 
@@ -448,6 +671,9 @@ public final class VersionedScreen extends Screen implements UiHost {
 
 	@Override
 	public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
+		if (this.swallowOutsideList(event.x(), event.y())) {
+			return true;
+		}
 		if (super.mouseClicked(event, doubleClick)) {
 			return true;
 		}
@@ -469,6 +695,7 @@ public final class VersionedScreen extends Screen implements UiHost {
 		}
 		return this.spec.release(event.x(), event.y(), event.button());
 	}
+
 	*///?} else {
 	@Override
 	public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
@@ -483,6 +710,9 @@ public final class VersionedScreen extends Screen implements UiHost {
 
 	@Override
 	public boolean mouseClicked(double mouseX, double mouseY, int button) {
+		if (this.swallowOutsideList(mouseX, mouseY)) {
+			return true;
+		}
 		if (super.mouseClicked(mouseX, mouseY, button)) {
 			return true;
 		}

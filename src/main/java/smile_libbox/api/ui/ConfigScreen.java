@@ -81,6 +81,15 @@ public final class ConfigScreen implements UiScreen {
 	/** 滑块最小高度：太短就看不出「这是滑块」，也没法按住拖。 */
 	private static final int MIN_THUMB_H = 12;
 
+	/**
+	 * 滚动缓动速度（指数衰减的时间常数倒数）。越大越跟手。
+	 *
+	 * <p>14 是「明显有动画」的档位：滚一格大约 200ms 才停稳，连续滚起来会觉得拖沓。
+	 * 26 大约是它的一倍速 —— 大约 80ms 落位，仍然看得出是滑过去而不是瞬移。两个模组
+	 * （库的配置界面与 Radio 的选台列表）共用这一个值，手感才一致。</p>
+	 */
+	private static final double EASE_SPEED = 26.0;
+
 	/** 底部一行按钮。 */
 	private static final int BOTTOM_H = 20;
 	private static final int BOTTOM_GAP = 6;
@@ -510,6 +519,14 @@ public final class ConfigScreen implements UiScreen {
 						Ui.tr(RESET_KEY), () -> this.resetRow(row, slot));
 				// 出生就是默认值的行，重置键一开始就该是灰的
 				this.refreshResetState(row, slot);
+			}
+			// 行内控件统一改成「随列表滚动 + 裁在列表矩形里画」。
+			// 放在这里而不是各个 case 里：以后再加控件类型不会漏掉，漏一个就会有一条
+			// 滚出可视区的行把按钮糊到页签上
+			for (int id : new int[] { slot.mainId, slot.switchId, slot.numberId }) {
+				if (id >= 0) {
+					this.host.listWidget(id);
+				}
 			}
 			this.slots.add(slot);
 		}
@@ -1035,6 +1052,12 @@ public final class ConfigScreen implements UiScreen {
 		this.easeScroll();
 		this.layoutRows();
 
+		// 告诉宿主列表可视区：行内控件要裁在这个矩形里，落在它外面的点击也不该被行吃掉
+		h.setListBounds(LIST_X, this.listTop, h.width() - LIST_RIGHT_INSET, this.listBottom);
+		// 列表底板：一行泥土背景，让滚动中的行像是从一块面板里滑进滑出。
+		// 没有它的话，半截行直接贴在菜单背景上，左侧文字和右侧控件都显得浮着
+		h.panel(LIST_X, this.listTop, h.width() - LIST_RIGHT_INSET, this.listBottom);
+
 		c.scissor(LIST_X, this.listTop, h.width() - LIST_RIGHT_INSET, this.listBottom);
 		for (Slot slot : this.slots) {
 			if (!slot.visible) {
@@ -1362,7 +1385,7 @@ public final class ConfigScreen implements UiScreen {
 		if (this.dragging || Math.abs(diff) < 0.5) {
 			this.easedScroll = this.targetScroll;
 		} else if (dt > 0.0) {
-			double alpha = 1.0 - Math.exp(-14.0 * Math.min(dt, 0.1));
+			double alpha = 1.0 - Math.exp(-EASE_SPEED * Math.min(dt, 0.1));
 			// 小数累积：剩余 1px 也照样逼近，不会像 int 累加那样卡死在中途
 			this.easedScroll += diff * alpha;
 		}
