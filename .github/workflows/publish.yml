@@ -1,8 +1,8 @@
 # 推送到 main 自动构建全部游戏版本节点并建 GitHub prerelease，但不上传 Modrinth。
-# 只有手动触发（workflow_dispatch）并选择 release 时，才把 8 个 jar 发布到 Modrinth。
+# 只有手动触发（workflow_dispatch）并选择 release 时，才把 9 个 jar 发布到 Modrinth。
 # 手动也可选 alpha / beta，但同样只建 GitHub Release，不上传 Modrinth。
 #
-# 每一次构建（alpha / beta / release）都会建一个 GitHub Release 并把 8 个 jar 全附上：
+# 每一次构建（alpha / beta / release）都会建一个 GitHub Release 并把 9 个 jar 全附上：
 # alpha/beta 标成 prerelease，仓库首页的「Latest」仍旧只落在正式版上。
 #
 # 前置配置（仓库 Settings → Secrets and variables → Actions）：
@@ -132,7 +132,7 @@ jobs:
         with:
           java-version: '25'
           distribution: 'microsoft'
-      # 八个节点的 MC jar 与 Fabric API 全靠 loom 下载，缓存能把这个 job 从三分钟压到一分多
+      # 九个节点的 MC jar 与 Fabric API 全靠 loom 下载，缓存能把这个 job 从三分钟压到一分多
       - name: setup gradle
         uses: gradle/actions/setup-gradle@v6
       - name: make gradle wrapper executable
@@ -322,7 +322,7 @@ jobs:
           loaders: fabric
           game-versions: ${{ matrix.node }}
           # 按游戏版本分开发布的库，每个渠道的当前版本都该保留「Featured」，
-          # 不能让后发的那个把前面七个顶掉。
+          # 不能让后发的那个把前面八个顶掉。
           modrinth-unfeature-mode: none
           files: dist/smile_libbox-${{ env.BASE_VERSION }}+${{ matrix.node }}.jar
           # 显式声明会顶掉 Modrinth 对 fabric.mod.json 的自动解析，所以这里要写全：
