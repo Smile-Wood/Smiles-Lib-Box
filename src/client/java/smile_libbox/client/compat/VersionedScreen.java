@@ -498,9 +498,11 @@ public final class VersionedScreen extends Screen implements UiHost {
 	/**
 	 * 界面里发的提示走同一个通知栈。
 	 *
-	 * <p>配置界面重写了 {@code render} 且不调 {@code super}（为了自己掌握控件绘制顺序），
-	 * 所以挂在 {@code Screen#render} 尾部的通知注入点在本界面里不会触发。因此本界面
-	 * 在画完所有内容后自己推一次通知栈，见 {@link #flushNotifications}。</p>
+	 * <p>不需要在本界面里自己画：{@code LibNotificationsScreenMixin} 挂在
+	 * {@code Screen#renderWithTooltip} 的尾部，而那个方法会先虚调用
+	 * {@code this.render(...)} 再画 tooltip。本类虽然重写了 {@code render} 且不调
+	 * {@code super}，但注入点在它的<b>外层</b>，所以照样会触发 —— 而且是在
+	 * 「tooltip 都画完了」之后，比本类自己画更靠上。</p>
 	 */
 	@Override
 	public void notify(String translationKey, Object... args) {
@@ -527,7 +529,6 @@ public final class VersionedScreen extends Screen implements UiHost {
 		this.spec.renderOverlay(new CanvasImpl(graphics, this.font), this,
 				mouseX, mouseY, partialTick);
 		this.flushTooltip(graphics);
-		this.flushNotifications(graphics);
 		this.currentGraphics = null;
 	}
 	*///?} else {
@@ -543,45 +544,7 @@ public final class VersionedScreen extends Screen implements UiHost {
 		this.spec.renderOverlay(new CanvasImpl(graphics, this.font), this,
 				mouseX, mouseY, partialTick);
 		this.flushTooltip(graphics);
-		this.flushNotifications(graphics);
 		this.currentGraphics = null;
-	}
-	//?}
-
-	/**
-	 * 画本界面自己的通知栈（配置界面里弹出的「不合法的内容！」走这里）。
-	 *
-	 * <p>为什么不靠 {@code Screen#render} 的注入点：本类重写了 {@code render} 且
-	 * 不调 {@code super}（要把控控件绘制顺序、避免 1.20.4~1.21.5 的背景重画），
-	 * 所以挂在 {@code Screen#render} 尾部的那个 mixin 在本界面永远不会触发。</p>
-	 *
-	 * <p>分层（1.21.8+ 必须单独占一层，否则会和界面文字交错重排）由
-	 * {@code NotifyBackend} 内部统一处理 —— 所有入口都走那一份，不会出现
-	 * 「界面这条忘了分层」的情况。这里只负责把图形对象与尺寸递过去。</p>
-	 */
-	//? if >=26.2 {
-	/*private void flushNotifications(GuiGraphicsExtractor graphics) {
-		if (!Notifications.available() || graphics == null) {
-			return;
-		}
-		Minecraft client = Minecraft.getInstance();
-		if (client == null) {
-			return;
-		}
-		Notifications.render(graphics, client.getWindow().getGuiScaledWidth(),
-				client.getWindow().getGuiScaledHeight());
-	}
-	*///?} else {
-	private void flushNotifications(GuiGraphics graphics) {
-		if (!Notifications.available() || graphics == null) {
-			return;
-		}
-		Minecraft client = Minecraft.getInstance();
-		if (client == null) {
-			return;
-		}
-		Notifications.render(graphics, client.getWindow().getGuiScaledWidth(),
-				client.getWindow().getGuiScaledHeight());
 	}
 	//?}
 
