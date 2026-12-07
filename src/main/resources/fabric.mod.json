@@ -16,6 +16,9 @@
 		],
 		"client": [
 			"smile_libbox.client.SmileSLibBoxClient"
+		],
+		"modmenu": [
+			"smile_libbox.client.integration.ExampleConfigIntegration"
 		]
 	},
 	"mixins": [

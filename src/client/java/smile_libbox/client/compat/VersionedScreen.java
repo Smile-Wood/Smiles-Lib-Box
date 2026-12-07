@@ -284,7 +284,9 @@ public final class VersionedScreen extends Screen implements UiHost {
 			Style style = line.argb == 0
 					? Style.EMPTY
 					: Style.EMPTY.withColor(line.argb & 0xFFFFFF);
-			components.add(Component.literal(line.text).withStyle(style));
+			Component base = line.componentJson == null
+					? Component.literal(line.text) : parseComponent(line.componentJson);
+			components.add(base.copy().withStyle(style));
 		}
 		//? if >=1.21.8 {
 		/*graphics.setComponentTooltipForNextFrame(this.font, components,
@@ -294,6 +296,71 @@ public final class VersionedScreen extends Screen implements UiHost {
 				this.pendingTipX, this.pendingTipY);
 		//?}
 		this.pendingTipLines = null;
+	}
+
+	/**
+	 * 解析 MC 文本组件 JSON：全反射，避免把只存在于某一个版本的序列化入口写进常量池。
+	 *
+	 * <p>1.20.x 是 {@code Component$Serializer.fromJson(String)}；1.21.8+ 改成
+	 * {@code ComponentSerialization.CODEC.parse(JsonOps.INSTANCE, json)}。两者都试，
+	 * 都不成功就退化成字面文字 —— 一个提示文案不该让整个配置界面打不开。</p>
+	 */
+	private static Component parseComponent(String json) {
+		String raw = json == null ? "" : json.trim();
+		if (raw.isEmpty()) {
+			return Component.literal("");
+		}
+		if (!raw.startsWith("{") && !raw.startsWith("[")) {
+			return Component.literal(json);
+		}
+		try {
+			com.google.gson.JsonElement element = com.google.gson.JsonParser.parseString(raw);
+			try {
+				Class<?> serializer = Class.forName("net.minecraft.network.chat.Component$Serializer");
+				for (java.lang.reflect.Method method : serializer.getMethods()) {
+					if (!method.getName().startsWith("fromJson")
+							|| method.getParameterCount() != 1) {
+						continue;
+					}
+					Class<?> parameter = method.getParameterTypes()[0];
+					Object argument = parameter == String.class ? raw
+							: parameter == com.google.gson.JsonElement.class ? element : null;
+					if (argument == null) {
+						continue;
+					}
+					try {
+						Object value = method.invoke(null, argument);
+						if (value instanceof Component parsed) {
+							return parsed;
+						}
+					} catch (Throwable ignored) {
+						// 换下一个候选重载
+					}
+				}
+			} catch (Throwable ignored) {
+				// 这个版本没有旧式 Serializer
+			}
+			try {
+				Class<?> holder = Class.forName("net.minecraft.network.chat.ComponentSerialization");
+				Object codec = holder.getField("CODEC").get(null);
+				Class<?> opsType = Class.forName("com.mojang.serialization.JsonOps");
+				Object ops = opsType.getField("INSTANCE").get(null);
+				Class<?> dynamicOps = Class.forName("com.mojang.serialization.DynamicOps");
+				java.lang.reflect.Method parse = codec.getClass()
+						.getMethod("parse", dynamicOps, Object.class);
+				Object dataResult = parse.invoke(codec, ops, element);
+				Object optional = dataResult.getClass().getMethod("result").invoke(dataResult);
+				if (optional instanceof java.util.Optional<?> result
+						&& result.isPresent() && result.get() instanceof Component parsed) {
+					return parsed;
+				}
+			} catch (Throwable ignored) {
+				// 这个版本也没有 CODEC，走下面的字面退化
+			}
+		} catch (Throwable ignored) {
+			// JSON 本身非法（比如只写了半截），同样按字面文字显示
+		}
+		return Component.literal(json);
 	}
 
 	@Override

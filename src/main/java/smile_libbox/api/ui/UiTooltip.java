@@ -16,17 +16,31 @@ public final class UiTooltip {
 	public final String text;
 	/** ARGB；{@code 0} = 原版 tooltip 默认文字色。 */
 	public final int argb;
+	/**
+	 * MC 文本组件的 JSON 串（可选）。
+	 *
+	 * <p>非空时由库的客户端适配层按游戏版本解析成 {@code Component}：
+	 * 1.20.x 用 {@code Component.Serializer}，1.21.8+ 用 {@code ComponentSerialization.CODEC}。
+	 * 解析失败时退化为普通文字行，界面不会因此崩。</p>
+	 */
+	public final String componentJson;
 
-	private UiTooltip(String text, int argb) {
+	private UiTooltip(String text, int argb, String componentJson) {
 		this.text = text == null ? "" : text;
 		this.argb = argb;
+		this.componentJson = componentJson;
 	}
 
 	public static UiTooltip of(String text) {
-		return new UiTooltip(text, 0);
+		return new UiTooltip(text, 0, null);
 	}
 
 	public static UiTooltip colored(String text, int argb) {
-		return new UiTooltip(text, argb);
+		return new UiTooltip(text, argb, null);
+	}
+
+	/** 一行 MC 文本组件（传 JSON 字符串，如 {@code {"text":"提示","color":"red"}}）。 */
+	public static UiTooltip json(String componentJson) {
+		return new UiTooltip("", 0, componentJson);
 	}
 }

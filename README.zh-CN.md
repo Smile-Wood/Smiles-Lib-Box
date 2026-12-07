@@ -8,8 +8,8 @@
 
 ## 产物与安装
 
-- `smile_libbox-1.0.26+<版本>.jar` —— 1.20.1、1.20.4、1.20.6、1.21.1、1.21.4、1.21.5、1.21.8、1.21.11（Stonecutter/Loom）
-- `smile_libbox-1.0.26+26.2.jar` —— 官方名编译，无 intermediary / refmap
+- `smile_libbox-1.0.27+<版本>.jar` —— 1.20.1、1.20.4、1.20.6、1.21.1、1.21.4、1.21.5、1.21.8、1.21.11（Stonecutter/Loom）
+- `smile_libbox-1.0.27+26.2.jar` —— 官方名编译，无 intermediary / refmap
 
 把**与游戏版本匹配的那个 jar** 放进 `mods/`，并在 `fabric.mod.json` 里声明 `"depends": { "smile_libbox": "*" }`。
 
@@ -59,6 +59,39 @@
 | `world.Packets#addRule` | 在出站容器操作发包前拦截 |
 | `debug.Debug#call` | 显式调用的一次性动作，供 AI / 测试工具使用 |
 
+## 配置行类型
+
+`ConfigSpec.Page` 的行按加入顺序从上到下渲染：
+
+| 行 | API | JSON |
+| --- | --- | --- |
+| 开关 | `toggle(key, label, tooltip, value, default, save)` | `"type": "toggle"` |
+| 滑块 + 数字框 | `slider(...)` | `"type": "slider"` |
+| 仅输入框 | `number(...)` / `slider(...).last().boxOnly()` | `"type": "number"` 或 `"boxOnly": true` |
+| **仅滑块** | `sliderOnly(...)` / `slider(...).last().sliderOnly()` | `"type": "sliderOnly"` 或 `"sliderOnly": true` |
+| **循环按钮** | `cycle(key, label, tooltip, Map<Integer,String>, value, default, save)` | `"type": "cycle"` + `"options": {"1234": "mod.key"}` |
+| 字符串循环 | `cycleString(key, label, tooltip, Map<String,String>, value, default, save)` | 同上，但 key 不是数字 |
+| 文本框 | `string(...)` | `"type": "string"` |
+| 说明 / 动作 | `text(...)` / `action(...)` | `"type": "text"` / `"type": "action"` |
+
+循环按钮字典：**key 是写进配置的值**（1234 这类整数，或字符串），**value 是翻译键**，建页面时取一次文字。左键按 `LinkedHashMap` 的插入顺序向后翻，右键向前翻；字典顺序不会被数值排序改变。
+
+条件 tooltip —— 任何带值的行都能声明，循环按钮也可以：
+
+```java
+page.cycle(...).last().tooltipWhen(1234,
+    "{\"translate\":\"mymod.tip.engine\",\"color\":\"gold\"}");
+page.toggle(...).last().tooltipWhen(true, "{\"text\":\"已开启\",\"color\":\"red\"}");
+```
+
+tooltip 内容是**原样的 MC 文本组件 JSON 字符串**，由按版本编译的适配层解析（1.20.x 用 `Component.Serializer`，1.21.8+ 用 `ComponentSerialization.CODEC`）；JSON 非法时退化成字面文字，不会让界面打不开。JSON 定义写作 `"tooltipWhen": {"1234": "{\"text\":...}"}`。匹配统一走 `String.valueOf(当前值)`，所以布尔、整数、字符串、循环值都支持。
+
+## 示例配置页（仅开发环境）— 示例代码
+
+`src/client/java/smile_libbox/client/integration/` 下是**示例代码，不是库的实际功能**：`ExampleConfigPage` 搭一个渲染预览页，`ExampleConfigIntegration` 把它报给 Mod Menu。只有 `FabricLoader.getInstance().isDevelopmentEnvironment()` 为真时才返回工厂，正式环境库不会出现「配置」按钮。Mod Menu 是 `compileOnly` 依赖，`runClient` 时额外放一份到运行时，**不写进 `depends`**。
+
+页面有两个内容完全一样的标签页 `test1` / `test2`；行的上下顺序就是内嵌配置类的声明顺序（`Display` → `Voice` → `Chat` → `Combat`）。底部自定义栏有一颗「测试弹出框」按钮，点击走库自带的通知栈弹一条测试消息；消息代码由别处提供，按原样保留，后续会详细修改。这一节只是渲染展示，预期会被重写。
+
 ## 构建
 
 ```bash
@@ -67,7 +100,7 @@ python tools/build_named26.py           # 26.2 官方名 jar
 python tools/selftest-number/run_selftest.py   # 数字输入校验的纯 Java 回归
 ```
 
-第一条产物在 `versions/<版本>/build/libs/smile_libbox-1.0.26+<版本>.jar`。26.2 不能用 Loom（无 intermediary / refmap），脚本用 JDK 26 的 `javac --release 25` 直接对 26.2 客户端 jar 编译 `named26/src`；`MC_HOME` / `JAVAC` / `MC_VERSION` 可覆盖路径。注意 `//? if ...` 在那里只是注释——脚本会在编译前拦截。
+第一条产物在 `versions/<版本>/build/libs/smile_libbox-1.0.27+<版本>.jar`。26.2 不能用 Loom（无 intermediary / refmap），脚本用 JDK 26 的 `javac --release 25` 直接对 26.2 客户端 jar 编译 `named26/src`；`MC_HOME` / `JAVAC` / `MC_VERSION` 可覆盖路径。注意 `//? if ...` 在那里只是注释——脚本会在编译前拦截。
 
 ## License
 

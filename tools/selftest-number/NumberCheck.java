@@ -378,6 +378,127 @@ public final class NumberCheck {
 		expectEquals("JSON：没写的仍是滑条",
 				boxParsed.pages.get(0).rows.get(2).onlyBox(), Boolean.FALSE);
 
+		// ---------- 仅滑块 ----------
+		System.out.println("[仅滑块] 代码定义 / JSON 定义 / 与仅输入框互斥");
+		ConfigSpec sliderSpec = new ConfigSpec("s", null, null);
+		ConfigSpec.Page sliderPage = sliderSpec.page("p");
+		sliderPage.sliderOnly("q", "Q", null, 2, 0, 4, 2, v -> { });
+		ConfigSpec.Row onlySlider = sliderPage.last();
+		sliderPage.slider("b", "B", null, 2, 0, 4, 2, v -> { }).last().boxOnly();
+		ConfigSpec.Row both = sliderPage.last();
+		expectEquals("sliderOnly() 后成立", onlySlider.onlySlider(), Boolean.TRUE);
+		expectEquals("仅滑块仍是 SLIDER 行", onlySlider.kind, ConfigSpec.Kind.SLIDER);
+		expectEquals("仅滑块保留 min/max", onlySlider.max, 4);
+		expectEquals("同时 boxOnly 时输入框优先", both.onlySlider(), Boolean.FALSE);
+		expectEquals("同时 boxOnly 时仍是仅输入框", both.onlyBox(), Boolean.TRUE);
+
+		String sliderJson = "{\"title\":\"s\",\"pages\":[{\"title\":\"p\",\"rows\":["
+				+ "{\"type\":\"sliderOnly\",\"key\":\"q\",\"min\":0,\"max\":4,\"default\":2},"
+				+ "{\"type\":\"slider\",\"key\":\"b\",\"min\":0,\"max\":4,\"default\":2,\"sliderOnly\":true},"
+				+ "{\"type\":\"slider\",\"key\":\"n\",\"min\":0,\"max\":4,\"default\":2}"
+				+ "]}]}";
+		ConfigSpec sliderParsed = ConfigLayout.parse(sliderJson, null, ConfigValues.memory(), null);
+		expectEquals("JSON：type=sliderOnly",
+				sliderParsed.pages.get(0).rows.get(0).onlySlider(), Boolean.TRUE);
+		expectEquals("JSON：slider + sliderOnly",
+				sliderParsed.pages.get(0).rows.get(1).onlySlider(), Boolean.TRUE);
+		expectEquals("JSON：没写的仍是滑条 + 数字框",
+				sliderParsed.pages.get(0).rows.get(2).onlySlider(), Boolean.FALSE);
+
+		// ---------- 循环按钮 ----------
+		System.out.println("[循环按钮] 字典顺序 / 左右翻 / 整数与字符串 / JSON");
+		java.util.LinkedHashMap<Integer, String> engineLabels = new java.util.LinkedHashMap<>();
+		engineLabels.put(1234, "k.onecore");
+		engineLabels.put(5678, "k.sapi");
+		engineLabels.put(9012, "k.edge");
+		java.util.List<Integer> written = new java.util.ArrayList<>();
+		ConfigSpec cycleSpec = new ConfigSpec("c", null, null);
+		ConfigSpec.Page cyclePage = cycleSpec.page("p");
+		cyclePage.cycle("engine", "E", null, engineLabels, 1234, 1234, written::add);
+		ConfigSpec.Row engine = cyclePage.last();
+		expectEquals("循环：初始标签", engine.cycleLabel(), "k.onecore");
+		expectEquals("循环：初始算默认值", engine.isDefaultValue(), Boolean.TRUE);
+		expectEquals("循环：向后翻一格", engine.cycleStep(1), Boolean.TRUE);
+		expectEquals("循环：翻到第二项", engine.cycleValue, "5678");
+		expectEquals("循环：整数写回", written.get(0), Integer.valueOf(5678));
+		expectEquals("循环：翻一格后不是默认值", engine.isDefaultValue(), Boolean.FALSE);
+		expectEquals("循环：向前翻回第一项", engine.cycleStep(-1), Boolean.TRUE);
+		expectEquals("循环：向前后值", engine.cycleValue, "1234");
+		expectEquals("循环：第一项再向前绕到末尾", engine.cycleStep(-1), Boolean.TRUE);
+		expectEquals("循环：绕回后值", engine.cycleValue, "9012");
+		expectEquals("循环：从末尾向后绕到开头", engine.cycleStep(1), Boolean.TRUE);
+		expectEquals("循环：绕回开头", engine.cycleValue, "1234");
+		engine.cycleStep(1);
+		expectEquals("循环：重置", engine.resetToDefault(), Boolean.TRUE);
+		expectEquals("循环：重置后是默认值", engine.isDefaultValue(), Boolean.TRUE);
+		expectEquals("循环：写回次数（5 次翻页 + 1 次重置）", written.size(), 6);
+
+		java.util.LinkedHashMap<String, String> modeLabels = new java.util.LinkedHashMap<>();
+		modeLabels.put("auto", "k.auto");
+		modeLabels.put("manual", "k.manual");
+		java.util.List<String> writtenStrings = new java.util.ArrayList<>();
+		cyclePage.cycleString("mode", "M", null, modeLabels, "auto", "auto", writtenStrings::add);
+		ConfigSpec.Row mode = cyclePage.last();
+		expectEquals("字符串循环：初始标签", mode.cycleLabel(), "k.auto");
+		mode.cycleStep(1);
+		expectEquals("字符串循环：写回字符串", writtenStrings.get(0), "manual");
+		expectEquals("字符串循环：按字符串存", mode.cycleValue, "manual");
+
+		String cycleJson = "{\"title\":\"c\",\"pages\":[{\"title\":\"p\",\"rows\":["
+				+ "{\"type\":\"cycle\",\"key\":\"e\",\"label\":\"E\",\"default\":1234,"
+				+ " \"options\":{\"1234\":\"k.a\",\"5678\":\"k.b\"}},"
+				+ "{\"type\":\"cycle\",\"key\":\"m\",\"label\":\"M\",\"default\":\"auto\","
+				+ " \"options\":{\"auto\":\"k.auto\",\"off\":\"k.off\"}}"
+				+ "]}]}";
+		ConfigValues memory = ConfigValues.memory();
+		ConfigSpec cycleParsed = ConfigLayout.parse(cycleJson, null, memory, null);
+		ConfigSpec.Row jsonInt = cycleParsed.pages.get(0).rows.get(0);
+		ConfigSpec.Row jsonString = cycleParsed.pages.get(0).rows.get(1);
+		expectEquals("JSON：cycle 是 CYCLE 行", jsonInt.kind, ConfigSpec.Kind.CYCLE);
+		expectEquals("JSON：整数默认值", jsonInt.cycleValue, "1234");
+		expectEquals("JSON：整数选项顺序", jsonInt.cycleLabels.get("5678"), "k.b");
+		jsonInt.cycleStep(1);
+		expectEquals("JSON：整数循环写回配置", memory.getInt("e", 0), 5678);
+		expectEquals("JSON：字符串默认值", jsonString.cycleValue, "auto");
+		jsonString.cycleStep(1);
+		expectEquals("JSON：字符串循环写回配置", memory.getString("m", ""), "off");
+
+		// ---------- 条件 tooltip ----------
+		System.out.println("[条件 tooltip] 文本组件 JSON / 各值类型 / JSON 定义");
+		engine.tooltipWhen(1234, "{\"text\":\"one\"}");
+		engine.tooltipWhen(5678, "{\"text\":\"two\"}");
+		expectEquals("条件 tooltip：命中整数", engine.tooltipForCurrent(), "{\"text\":\"one\"}");
+		engine.cycleStep(1);
+		expectEquals("条件 tooltip：换值后命中另一条", engine.tooltipForCurrent(), "{\"text\":\"two\"}");
+		engine.cycleStep(1);
+		expectEquals("条件 tooltip：未声明的值不给提示", engine.tooltipForCurrent(), null);
+
+		ConfigSpec tipSpec = new ConfigSpec("tip", null, null);
+		ConfigSpec.Page tipPage = tipSpec.page("p");
+		tipPage.toggle("f", "F", null, false, false, v -> { }).last()
+				.tooltipWhen(true, "{\"text\":\"ON\"}");
+		tipPage.string("s", "S", null, "hi", "", v -> { }).last()
+				.tooltipWhen("hi", "{\"text\":\"HI\"}");
+		ConfigSpec.Row tipToggle = tipPage.rows.get(0);
+		ConfigSpec.Row tipString = tipPage.rows.get(1);
+		expectEquals("条件 tooltip：布尔未命中", tipToggle.tooltipForCurrent(), null);
+		tipToggle.booleanValue = true;
+		expectEquals("条件 tooltip：布尔命中", tipToggle.tooltipForCurrent(), "{\"text\":\"ON\"}");
+		expectEquals("条件 tooltip：字符串命中", tipString.tooltipForCurrent(), "{\"text\":\"HI\"}");
+
+		String tipJson = "{\"title\":\"t\",\"pages\":[{\"title\":\"p\",\"rows\":["
+				+ "{\"type\":\"cycle\",\"key\":\"e\",\"label\":\"E\",\"default\":1234,"
+				+ " \"options\":{\"1234\":\"k.a\",\"5678\":\"k.b\"},"
+				+ " \"tooltipWhen\":{\"5678\":\"{\\\"translate\\\":\\\"m.tip\\\",\\\"color\\\":\\\"gold\\\"}\"}}"
+				+ "]}]}";
+		ConfigSpec tipParsed = ConfigLayout.parse(tipJson, null, null, null);
+		ConfigSpec.Row tipFromJson = tipParsed.pages.get(0).rows.get(0);
+		expectEquals("JSON：条件 tooltip 未命中", tipFromJson.tooltipForCurrent(), null);
+		tipFromJson.cycleStep(1);
+		expectEquals("JSON：条件 tooltip 命中文本组件",
+				tipFromJson.tooltipForCurrent(),
+				"{\"translate\":\"m.tip\",\"color\":\"gold\"}");
+
 		System.out.println("结果：通过 " + passed + " 项，失败 " + failed + " 项");
 		if (failed > 0) {
 			System.exit(1);

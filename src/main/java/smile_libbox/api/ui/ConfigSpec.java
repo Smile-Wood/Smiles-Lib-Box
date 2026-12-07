@@ -178,6 +178,74 @@ public final class ConfigSpec {
 			return this;
 		}
 
+		/**
+		 * 只有滑块的整数行：不画右侧 T/≡ 切换键，也不创建数字输入框。
+		 *
+		 * <p>等价于 {@code slider(...).last().sliderOnly()}。适合范围小、拖动就能
+		 * 精确命中的项（比如 0~4 的档位），界面上不会多一颗没用的切换键。</p>
+		 */
+		public Page sliderOnly(String key, String label, String tooltip, int value, int min, int max,
+				int defaultValue, Consumer<Integer> save) {
+			this.slider(key, label, tooltip, value, min, max, defaultValue, save);
+			Row row = this.last();
+			if (row != null) {
+				row.sliderOnly();
+			}
+			return this;
+		}
+
+		/**
+		 * 循环按钮：左键按字典顺序向后翻，右键向前翻。
+		 *
+		 * <p>{@code options} 的 key 是写进配置的值（如 1234），value 是翻译键，
+		 * 界面创建时用 {@link Ui#tr(String, Object...)} 取一次文字；顺序按传入的
+		 * {@link java.util.LinkedHashMap} 迭代顺序，不会按数值排序。</p>
+		 */
+		public Page cycle(String key, String label, String tooltip,
+				java.util.Map<Integer, String> options, int value, int defaultValue,
+				Consumer<Integer> save) {
+			java.util.LinkedHashMap<String, String> labels = new java.util.LinkedHashMap<>();
+			if (options != null) {
+				for (java.util.Map.Entry<Integer, String> entry : options.entrySet()) {
+					labels.put(String.valueOf(entry.getKey()), entry.getValue());
+				}
+			}
+			return this.cycleString(key, label, tooltip, labels,
+					String.valueOf(value), String.valueOf(defaultValue),
+					save == null ? null : raw -> {
+						try {
+							save.accept(Integer.valueOf(raw));
+						} catch (NumberFormatException ignored) {
+							// 字典里只有数字 key 时才可能走到；不写回非法值
+						}
+					}, true);
+		}
+
+		/** 字符串版循环按钮：字典 key 本身就是写进配置的字符串。 */
+		public Page cycleString(String key, String label, String tooltip,
+				java.util.Map<String, String> options, String value, String defaultValue,
+				Consumer<String> save) {
+			return this.cycleString(key, label, tooltip, options, value, defaultValue, save, false);
+		}
+
+		private Page cycleString(String key, String label, String tooltip,
+				java.util.Map<String, String> options, String value, String defaultValue,
+				Consumer<String> save, boolean intMode) {
+			Row row = new Row(Kind.CYCLE, label, tooltip);
+			row.key = key;
+			if (options != null) {
+				for (java.util.Map.Entry<String, String> entry : options.entrySet()) {
+					row.cycleLabels.put(String.valueOf(entry.getKey()), Ui.tr(entry.getValue()));
+				}
+			}
+			row.cycleValue = value == null ? "" : value;
+			row.cycleDefault = defaultValue == null ? "" : defaultValue;
+			row.cycleSave = save;
+			row.cycleInt = intMode;
+			this.rows.add(row);
+			return this;
+		}
+
 		/** 纯说明文字，不占控件。 */
 		public Page text(String value) {
 			this.rows.add(new Row(Kind.TEXT, value, null));
@@ -231,7 +299,7 @@ public final class ConfigSpec {
 		}
 	}
 
-	public enum Kind { TOGGLE, SLIDER, STRING, TEXT, ACTION }
+	public enum Kind { TOGGLE, SLIDER, STRING, TEXT, ACTION, CYCLE }
 
 	/** 底部动作按钮。 */
 	public static final class Footer {
@@ -479,6 +547,29 @@ public final class ConfigSpec {
 		 * <p>只对 {@link Kind#SLIDER} 生效；对其它行调用什么也不做。</p>
 		 */
 		public boolean boxOnly;
+		/**
+		 * 数值行是否「只要滑块」：不画 T/≡ 切换键，也不创建数字输入框。
+		 * 只对 {@link Kind#SLIDER} 生效，和 {@link #boxOnly} 互斥（后者优先）。
+		 */
+		public boolean sliderOnly;
+
+		/** 循环按钮的字典：key 是写进配置的值（字符串形式），value 是已翻译的按钮文字。顺序即翻页顺序。 */
+		public final java.util.LinkedHashMap<String, String> cycleLabels = new java.util.LinkedHashMap<>();
+		/** 循环按钮当前值与默认值（都是字典 key 的字符串形式）。 */
+		public String cycleValue = "";
+		public String cycleDefault = "";
+		public Consumer<String> cycleSave;
+		/** 值是否按整数写回配置（JSON 定义的 cycle 默认按整数）。 */
+		public boolean cycleInt;
+
+		/**
+		 * 条件 tooltip：当这一行的值等于某个 key 时，显示对应的 MC 文本组件 JSON 串。
+		 *
+		 * <p>key 统一用 {@code String.valueOf(当前值)}，所以布尔、整数、字符串与循环按钮
+		 * 都能用同一套声明；value 是原样的 JSON 文本组件字符串，由库的客户端适配层
+		 * 解析成 {@code Component}（如 {@code {"text":"...","color":"red"}}）。</p>
+		 */
+		public final java.util.LinkedHashMap<String, String> tooltipWhen = new java.util.LinkedHashMap<>();
 
 		Row(Kind kind, String label, String tooltip) {
 			this.kind = kind;
@@ -519,6 +610,75 @@ public final class ConfigSpec {
 		/** 是否是「只要输入框」的数值行（非数值行永远为 {@code false}）。 */
 		public boolean onlyBox() {
 			return this.kind == Kind.SLIDER && this.boxOnly;
+		}
+
+		/**
+		 * 让这一行只留滑块（链式，只对 {@link Kind#SLIDER} 有意义）。
+		 * 不创建 T/≡ 切换键与数字输入框；与 {@link #boxOnly()} 同时出现时以输入框优先。
+		 */
+		public Row sliderOnly() {
+			if (this.kind == Kind.SLIDER) {
+				this.sliderOnly = true;
+			}
+			return this;
+		}
+
+		/** 是否是「只要滑块」的数值行。 */
+		public boolean onlySlider() {
+			return this.kind == Kind.SLIDER && this.sliderOnly && !this.boxOnly;
+		}
+
+		/** 循环按钮：当前按钮文字（已翻译），字典为空时给省略号。 */
+		public String cycleLabel() {
+			String label = this.cycleLabels.get(this.cycleValue);
+			return label == null || label.isEmpty() ? "…" : label;
+		}
+
+		/** 循环按钮：按字典顺序向后 / 向前翻，返回是否真的换了值。 */
+		public boolean cycleStep(int step) {
+			if (this.kind != Kind.CYCLE || this.cycleLabels.isEmpty()) {
+				return false;
+			}
+			java.util.List<String> keys = new java.util.ArrayList<>(this.cycleLabels.keySet());
+			int index = keys.indexOf(this.cycleValue);
+			int next = index < 0
+					? (step >= 0 ? 0 : keys.size() - 1)
+					: (index + step + keys.size()) % keys.size();
+			String value = keys.get(next);
+			if (value.equals(this.cycleValue)) {
+				return false;
+			}
+			this.cycleValue = value;
+			if (this.cycleSave != null) {
+				this.cycleSave.accept(value);
+			}
+			return true;
+		}
+
+		/**
+		 * 声明「当本行等于某个值时显示这段 tooltip」。
+		 *
+		 * @param value 匹配值，按 {@code String.valueOf} 比较（1234 / true / "auto"）
+		 * @param componentJson MC 文本组件 JSON，如 {@code {"text":"提示","color":"red"}}
+		 */
+		public Row tooltipWhen(Object value, String componentJson) {
+			if (value != null && componentJson != null && !componentJson.isEmpty()) {
+				this.tooltipWhen.put(String.valueOf(value), componentJson);
+			}
+			return this;
+		}
+
+		/** 当前值命中了哪条条件 tooltip；没命中返回 {@code null}。 */
+		public String tooltipForCurrent() {
+			String json;
+			switch (this.kind) {
+				case TOGGLE -> json = this.tooltipWhen.get(String.valueOf(this.booleanValue));
+				case SLIDER -> json = this.tooltipWhen.get(String.valueOf(this.intValue));
+				case STRING -> json = this.tooltipWhen.get(this.stringValue);
+				case CYCLE -> json = this.tooltipWhen.get(this.cycleValue);
+				default -> json = null;
+			}
+			return json;
 		}
 
 		/** 改这一行的数字输入正则（链式，只在 SLIDER 行有意义）。 */
@@ -639,7 +799,8 @@ public final class ConfigSpec {
 
 		/** 这一行能否被 RESET 复位（只有带值的手动配置项可以）。 */
 		public boolean resettable() {
-			return this.kind == Kind.TOGGLE || this.kind == Kind.SLIDER || this.kind == Kind.STRING;
+			return this.kind == Kind.TOGGLE || this.kind == Kind.SLIDER
+					|| this.kind == Kind.STRING || this.kind == Kind.CYCLE;
 		}
 
 		public boolean isDefaultValue() {
@@ -647,6 +808,7 @@ public final class ConfigSpec {
 				case TOGGLE -> this.booleanValue == this.booleanDefault;
 				case SLIDER -> this.intValue == this.intDefault;
 				case STRING -> this.stringValue.equals(this.stringDefault);
+				case CYCLE -> this.cycleValue.equals(this.cycleDefault);
 				default -> true;
 			};
 		}
@@ -680,6 +842,16 @@ public final class ConfigSpec {
 				this.stringValue = this.stringDefault;
 				if (this.stringSave != null) {
 					this.stringSave.accept(this.stringValue);
+				}
+				return true;
+			}
+			if (this.kind == Kind.CYCLE) {
+				if (this.cycleValue.equals(this.cycleDefault)) {
+					return false;
+				}
+				this.cycleValue = this.cycleDefault;
+				if (this.cycleSave != null) {
+					this.cycleSave.accept(this.cycleValue);
 				}
 				return true;
 			}

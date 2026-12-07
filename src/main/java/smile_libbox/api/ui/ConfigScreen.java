@@ -431,6 +431,13 @@ public final class ConfigScreen implements UiScreen {
 						slot.numberMode = true;
 						break;
 					}
+					if (row.onlySlider()) {
+						// 只要滑块：控件列整条给滑条，不建切换键与输入框。
+						slot.mainId = this.host.slider(controlX, 0, this.configWidth, WIDGET_H,
+								String.valueOf(row.intValue), row.intValue, row.min, row.max,
+								value -> this.slide(row, slot, value));
+						break;
+					}
 					slot.mainId = this.host.slider(controlX, 0, this.sliderWidth, WIDGET_H,
 							String.valueOf(row.intValue), row.intValue, row.min, row.max,
 							value -> this.slide(row, slot, value));
@@ -447,6 +454,12 @@ public final class ConfigScreen implements UiScreen {
 				case ACTION: {
 					slot.mainId = this.host.button(controlX, 0, this.configWidth, WIDGET_H,
 							this.actionLabel(row), row.onClick == null ? () -> { } : row.onClick);
+					break;
+				}
+				case CYCLE: {
+					// 左键由原版 widget 接走（向后翻）；右键在 click() 里按行命中处理（向前翻）
+					slot.mainId = this.host.button(controlX, 0, this.configWidth, WIDGET_H,
+							row.cycleLabel(), () -> this.cycle(row, slot, 1));
 					break;
 				}
 				case STRING: {
@@ -881,6 +894,17 @@ public final class ConfigScreen implements UiScreen {
 		this.refreshAvailability();
 	}
 
+	/** 循环按钮翻一格：step=+1 向后，-1 向前；同步按钮文字与重置键。 */
+	private void cycle(ConfigSpec.Row row, Slot slot, int step) {
+		if (!row.cycleStep(step)) {
+			return;
+		}
+		if (slot != null && slot.mainId >= 0) {
+			this.host.buttonText(slot.mainId, row.cycleLabel());
+		}
+		this.refreshResetState(row, slot);
+	}
+
 	private void slide(ConfigSpec.Row row, Slot slot, int value) {
 		int clamped = Math.max(row.min, Math.min(row.max, value));
 		if (clamped == row.intValue) {
@@ -928,6 +952,9 @@ public final class ConfigScreen implements UiScreen {
 		if (slot.row.kind == ConfigSpec.Kind.STRING && slot.mainId >= 0) {
 			this.host.textBoxValue(slot.mainId, slot.row.stringValue);
 			this.refreshStringState(slot);
+		}
+		if (slot.row.kind == ConfigSpec.Kind.CYCLE && slot.mainId >= 0) {
+			this.host.buttonText(slot.mainId, slot.row.cycleLabel());
 		}
 	}
 
@@ -1028,6 +1055,7 @@ public final class ConfigScreen implements UiScreen {
 	 *   <li>鼠标停在被前置项禁用的行上：红字提示「需要先开启『xxx』」；</li>
 	 *   <li>数字输入框<b>内容非法</b>且鼠标停在输入框上：红字显示原因 + 允许范围；</li>
 	 *   <li>鼠标停在右侧切换键上：显示该行的范围提示（按键压在输入区外，不挡字）；</li>
+	 *   <li>当前值命中 {@link ConfigSpec.Row#tooltipWhen(Object, String)}：显示 JSON 文本组件；</li>
 	 *   <li>鼠标停在某一行的<b>标签文字区</b>：显示该行自带的 {@code tooltip} 字段。</li>
 	 * </ol>
 	 *
@@ -1093,6 +1121,20 @@ public final class ConfigScreen implements UiScreen {
 					List.of(Ui.tr("smile_libbox.gui.number.bad_string", hovered.row.regexName())),
 					NUMBER_TEXT_BAD);
 			return;
+		}
+
+		// 条件 tooltip：当前值命中声明时显示 JSON 文本组件（整行范围都响应，不限于标签列）
+		if (hovered != null) {
+			String componentJson = hovered.row.tooltipForCurrent();
+			if (componentJson != null) {
+				List<UiTooltip> tips = new ArrayList<>(2);
+				if (hovered.row.tooltip != null && !hovered.row.tooltip.isEmpty()) {
+					tips.add(UiTooltip.of(hovered.row.tooltip));
+				}
+				tips.add(UiTooltip.json(componentJson));
+				h.tooltipLines(mouseX, mouseY, tips);
+				return;
+			}
 		}
 
 		if (hovered == null || hovered.row.tooltip == null || hovered.row.tooltip.isEmpty()) {
@@ -1282,6 +1324,15 @@ public final class ConfigScreen implements UiScreen {
 		if (this.scrollbarHit(mouseX, mouseY)) {
 			this.dragging = true;
 			return this.scrollFromPointer(mouseY);
+		}
+		// 右键：原版 Button 只吃左键，因此循环按钮的「向前翻」在这里按行命中处理
+		if (button == 1) {
+			Slot hovered = this.rowAt(mouseY);
+			if (hovered != null && hovered.available && hovered.row.kind == ConfigSpec.Kind.CYCLE
+					&& this.overControl(mouseX, mouseY, hovered)) {
+				this.cycle(hovered.row, hovered, -1);
+				return true;
+			}
 		}
 		return false;
 	}

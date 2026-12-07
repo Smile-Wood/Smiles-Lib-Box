@@ -35,7 +35,11 @@ import java.util.Map;
  *         { "type": "string", "key": "last_file", "label": "mymod.config.last_file",
  *           "default": "config.json", "regexFile": "json" },
  *         { "type": "text", "label": "mymod.gui.hint" },
- *         { "type": "action", "label": "mymod.gui.voice", "action": "select_voice" }
+ *         { "type": "action", "label": "mymod.gui.voice", "action": "select_voice" },
+ *         { "type": "sliderOnly", "key": "level", "min": 0, "max": 4, "default": 2 },
+ *         { "type": "cycle", "key": "engine", "default": 1234,
+ *           "options": { "1234": "mymod.engine.a", "5678": "mymod.engine.b" },
+ *           "tooltipWhen": { "5678": "{\"text\":\"B mode\",\"color\":\"gold\"}" } }
  *       ]
  *     }
  *   ]
@@ -187,6 +191,9 @@ public final class ConfigLayout {
 				// 可选：只要输入框，不画滑条（"boxOnly": true）
 				if (bool(row, "boxOnly", false)) {
 					page.last().boxOnly();
+				} else if (bool(row, "sliderOnly", false)) {
+					// 可选：只要滑块，不画 T/≡ 与输入框
+					page.last().sliderOnly();
 				}
 				break;
 			}
@@ -199,6 +206,50 @@ public final class ConfigLayout {
 				page.number(key, label, tooltip, current, min, max, fallback,
 						values == null ? null : value -> values.setInt(key, value));
 				applyRegex(page.last(), row);
+				break;
+			}
+			case "sliderOnly": {
+				int min = number(row, "min", 0);
+				int max = number(row, "max", 100);
+				int fallback = clamp(number(row, "default", min), min, max);
+				int current = values == null ? fallback : clamp(values.getInt(key, fallback), min, max);
+				page.sliderOnly(key, label, tooltip, current, min, max, fallback,
+						values == null ? null : value -> values.setInt(key, value));
+				applyRegex(page.last(), row);
+				break;
+			}
+			case "cycle": {
+				JsonObject options = object(row, "options");
+				LinkedHashMap<String, String> labels = new LinkedHashMap<>();
+				boolean intKeys = true;
+				if (options != null) {
+					for (Map.Entry<String, JsonElement> entry : options.entrySet()) {
+						String optionKey = entry.getKey();
+						labels.put(optionKey, string(entry.getValue(), ""));
+						if (!isIntegerLiteral(optionKey)) {
+							intKeys = false;
+						}
+					}
+				}
+				if (intKeys) {
+					int fallback = number(row, "default", 0);
+					int current = values == null ? fallback : values.getInt(key, fallback);
+					LinkedHashMap<Integer, String> intOptions = new LinkedHashMap<>();
+					for (Map.Entry<String, String> entry : labels.entrySet()) {
+						try {
+							intOptions.put(Integer.valueOf(entry.getKey()), entry.getValue());
+						} catch (NumberFormatException ignored) {
+							// 已在 intKeys 里排除
+						}
+					}
+					page.cycle(key, label, tooltip, intOptions, current, fallback,
+							values == null ? null : value -> values.setInt(key, value));
+				} else {
+					String fallback = string(row, "default", labels.isEmpty() ? "" : labels.keySet().iterator().next());
+					String current = values == null ? fallback : values.getString(key, fallback);
+					page.cycleString(key, label, tooltip, labels, current, fallback,
+							values == null ? null : value -> values.setString(key, value));
+				}
 				break;
 			}
 			case "string": {
@@ -221,9 +272,56 @@ public final class ConfigLayout {
 				page.text(label);
 				break;
 		}
+		applyTooltipWhen(page.last(), row);
+	}
+
+	/**
+	 * 可选的「值等于某值时显示 tooltip」声明：{@code "tooltipWhen": {"1234": "{\"text\":\"...\"}"}}。
+	 * 值原样保留为 MC 文本组件 JSON，不经过翻译 —— 文本组件自己可以带 translate / color 等字段。
+	 */
+	private static void applyTooltipWhen(ConfigSpec.Row target, JsonObject definition) {
+		if (target == null) {
+			return;
+		}
+		JsonObject conditions = object(definition, "tooltipWhen");
+		if (conditions == null) {
+			return;
+		}
+		for (Map.Entry<String, JsonElement> entry : conditions.entrySet()) {
+			String json = string(entry.getValue(), "");
+			if (!json.isEmpty()) {
+				target.tooltipWhen(entry.getKey(), json);
+			}
+		}
 	}
 
 	// ------------------------------------------------------------------ JSON 取值
+
+	private static JsonObject object(JsonObject object, String name) {
+		JsonElement element = object.get(name);
+		return element != null && element.isJsonObject() ? element.getAsJsonObject() : null;
+	}
+
+	private static String string(JsonElement element, String fallback) {
+		return element == null || element.isJsonNull() || !element.isJsonPrimitive()
+				? fallback : element.getAsString();
+	}
+
+	private static boolean isIntegerLiteral(String text) {
+		if (text == null || text.isEmpty()) {
+			return false;
+		}
+		int start = text.charAt(0) == '-' ? 1 : 0;
+		if (start >= text.length()) {
+			return false;
+		}
+		for (int i = start; i < text.length(); i++) {
+			if (!Character.isDigit(text.charAt(i))) {
+				return false;
+			}
+		}
+		return true;
+	}
 
 	/**
 	 * 可选的校验正则：{@code "regex"} 是整串匹配的正则，{@code "regexName"} 是它的人话名字，

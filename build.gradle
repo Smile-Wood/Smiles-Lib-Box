@@ -21,6 +21,14 @@ version = "${baseVersion}+${mcVersion}"
 group = property('mod.group')
 base.archivesName = property('mod.id')
 
+repositories {
+	// 示例配置页的 Mod Menu 入口只在开发时使用，版本 jar 只发在 Modrinth maven 上
+	maven {
+		name = 'Modrinth'
+		url = 'https://api.modrinth.com/maven'
+	}
+}
+
 loom {
 	splitEnvironmentSourceSets()
 
@@ -38,6 +46,16 @@ dependencies {
 	mappings loom.officialMojangMappings()
 	modImplementation "net.fabricmc:fabric-loader:${property('deps.fabric_loader')}"
 	modImplementation "net.fabricmc.fabric-api:fabric-api:${property('deps.fabric_api')}"
+
+	// Mod Menu 只用于「开发环境示例配置页」的入口实现：
+	// compileOnly —— 不写进 depends，玩家不装 Mod Menu 也能正常跑库；
+	// localRuntime —— Gradle runClient 时装上，方便在 IDEA 里直接点开示例页。
+	modCompileOnly("maven.modrinth:modmenu:${property('deps.modmenu')}") {
+		transitive = false
+	}
+	modLocalRuntime("maven.modrinth:modmenu:${property('deps.modmenu')}") {
+		transitive = false
+	}
 }
 
 // 每个 jar 声明自己服务的游戏版本，并写入供 LibBoxMixinPlugin 校验的目标版本
