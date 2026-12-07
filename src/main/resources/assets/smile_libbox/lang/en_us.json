@@ -2,8 +2,6 @@
 	"smile_libbox.gui.done": "Done",
 	"smile_libbox.gui.number.bad_range": "Invalid number! Only values between %s and %s are allowed",
 	"smile_libbox.gui.number.bad_string": "Invalid text! Only %s is allowed",
-	"smile_libbox.gui.number.range": "Allowed range: ",
-	"smile_libbox.gui.number.tip": "Enter to confirm · Esc to cancel · small button switches back",
 	"smile_libbox.gui.off": "OFF",
 	"smile_libbox.gui.on": "ON",
 	"smile_libbox.gui.regex.file": "a .%s file",
@@ -42,5 +40,6 @@
 	"smile_libbox.example.combat.slam.tip": "Hover while enabled to see a text-component tooltip",
 	"smile_libbox.example.tip.slam": "Enabled: the tooltip is a JSON text component",
 	"smile_libbox.example.test.button": "Test popup",
-	"smile_libbox.example.test.message": "Test message: the example config button was clicked"
+	"smile_libbox.example.test.message": "Test message: the example config button was clicked",
+	"smile_libbox.gui.invalid_content": "Invalid content!"
 }

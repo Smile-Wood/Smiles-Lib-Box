@@ -17,6 +17,7 @@ import net.minecraft.network.chat.Style;
 //? if <26.2 {
 import net.minecraft.util.FormattedCharSequence;
 //?}
+import smile_libbox.api.notify.Notifications;
 import smile_libbox.api.ui.Ui;
 import smile_libbox.api.ui.UiCanvas;
 import smile_libbox.api.ui.UiHost;
@@ -400,10 +401,13 @@ public final class VersionedScreen extends Screen implements UiHost {
 	@Override
 	public int textBox(int x, int y, int w, int h, String hint, String initial,
 			java.util.function.Consumer<String> onChange) {
-		EditBox box = new EditBox(this.font, x, y, w, h, Component.literal(hint));
-		box.setHint(Component.literal(hint));
-		box.setValue(initial == null ? "" : initial);
-		box.setResponder(onChange);
+		return this.textBox(x, y, w, h, hint, initial, onChange, null);
+	}
+
+	@Override
+	public int textBox(int x, int y, int w, int h, String hint, String initial,
+			java.util.function.Consumer<String> onChange, Runnable onBlur) {
+		EditBox box = new StringBox(this.font, x, y, w, h, hint, initial, onChange, onBlur);
 		this.register(box);
 		int id = this.nextButtonId++;
 		this.widgets.put(id, box);
@@ -445,7 +449,13 @@ public final class VersionedScreen extends Screen implements UiHost {
 	@Override
 	public int numberBox(int x, int y, int w, int h, String initial,
 			java.util.function.Consumer<String> onChange, Runnable onCommit) {
-		NumberBox box = new NumberBox(this.font, x, y, w, h, initial, onChange, onCommit);
+		return this.numberBox(x, y, w, h, initial, onChange, onCommit, null);
+	}
+
+	@Override
+	public int numberBox(int x, int y, int w, int h, String initial,
+			java.util.function.Consumer<String> onChange, Runnable onCommit, Runnable onBlur) {
+		NumberBox box = new NumberBox(this.font, x, y, w, h, initial, onChange, onCommit, onBlur);
 		this.register(box);
 		int id = this.nextButtonId++;
 		this.widgets.put(id, box);
@@ -485,6 +495,18 @@ public final class VersionedScreen extends Screen implements UiHost {
 		return Ui.tr(key, args);
 	}
 
+	/**
+	 * 界面里发的提示走同一个通知栈。
+	 *
+	 * <p>配置界面重写了 {@code render} 且不调 {@code super}（为了自己掌握控件绘制顺序），
+	 * 所以挂在 {@code Screen#render} 尾部的通知注入点在本界面里不会触发。因此本界面
+	 * 在画完所有内容后自己推一次通知栈，见 {@link #flushNotifications}。</p>
+	 */
+	@Override
+	public void notify(String translationKey, Object... args) {
+		Notifications.show(Component.translatable(translationKey, args), 0);
+	}
+
 	// ------------------------------------------------------------------ Screen 生命周期
 
 	@Override
@@ -505,6 +527,7 @@ public final class VersionedScreen extends Screen implements UiHost {
 		this.spec.renderOverlay(new CanvasImpl(graphics, this.font), this,
 				mouseX, mouseY, partialTick);
 		this.flushTooltip(graphics);
+		this.flushNotifications(graphics);
 		this.currentGraphics = null;
 	}
 	*///?} else {
@@ -520,7 +543,45 @@ public final class VersionedScreen extends Screen implements UiHost {
 		this.spec.renderOverlay(new CanvasImpl(graphics, this.font), this,
 				mouseX, mouseY, partialTick);
 		this.flushTooltip(graphics);
+		this.flushNotifications(graphics);
 		this.currentGraphics = null;
+	}
+	//?}
+
+	/**
+	 * 画本界面自己的通知栈（配置界面里弹出的「不合法的内容！」走这里）。
+	 *
+	 * <p>为什么不靠 {@code Screen#render} 的注入点：本类重写了 {@code render} 且
+	 * 不调 {@code super}（要把控控件绘制顺序、避免 1.20.4~1.21.5 的背景重画），
+	 * 所以挂在 {@code Screen#render} 尾部的那个 mixin 在本界面永远不会触发。</p>
+	 *
+	 * <p>分层（1.21.8+ 必须单独占一层，否则会和界面文字交错重排）由
+	 * {@code NotifyBackend} 内部统一处理 —— 所有入口都走那一份，不会出现
+	 * 「界面这条忘了分层」的情况。这里只负责把图形对象与尺寸递过去。</p>
+	 */
+	//? if >=26.2 {
+	/*private void flushNotifications(GuiGraphicsExtractor graphics) {
+		if (!Notifications.available() || graphics == null) {
+			return;
+		}
+		Minecraft client = Minecraft.getInstance();
+		if (client == null) {
+			return;
+		}
+		Notifications.render(graphics, client.getWindow().getGuiScaledWidth(),
+				client.getWindow().getGuiScaledHeight());
+	}
+	*///?} else {
+	private void flushNotifications(GuiGraphics graphics) {
+		if (!Notifications.available() || graphics == null) {
+			return;
+		}
+		Minecraft client = Minecraft.getInstance();
+		if (client == null) {
+			return;
+		}
+		Notifications.render(graphics, client.getWindow().getGuiScaledWidth(),
+				client.getWindow().getGuiScaledHeight());
 	}
 	//?}
 
@@ -775,6 +836,44 @@ public final class VersionedScreen extends Screen implements UiHost {
 	// ------------------------------------------------------------------ 数字输入框
 
 	/**
+	 * 字符串输入框：在 {@link EditBox} 上加一层「失焦回调」。
+	 *
+	 * <p>用来做失焦兜底保存 —— 键入过程中内容合法就已经实时写回，失焦时再确认一次，
+	 * 这样「点别处 → 直接关界面」也不会漏掉最后一次编辑。用 {@code blurred} 当重入锁，
+	 * 避免界面在回调里重新设焦点时反复触发。</p>
+	 */
+	private static final class StringBox extends EditBox {
+
+		private final Runnable onBlur;
+		private boolean blurred;
+
+		StringBox(Font font, int x, int y, int w, int h, String hint, String initial,
+				java.util.function.Consumer<String> onChange, Runnable onBlur) {
+			super(font, x, y, w, h, Component.literal(hint));
+			this.setHint(Component.literal(hint));
+			this.setValue(initial == null ? "" : initial);
+			if (onChange != null) {
+				this.setResponder(onChange);
+			}
+			this.onBlur = onBlur;
+		}
+
+		@Override
+		public void setFocused(boolean focused) {
+			boolean was = this.isFocused();
+			super.setFocused(focused);
+			if (!focused && was && !this.blurred && this.onBlur != null) {
+				this.blurred = true;
+				try {
+					this.onBlur.run();
+				} finally {
+					this.blurred = false;
+				}
+			}
+		}
+	}
+
+	/**
 	 * 整数输入框：滑条行的「切到数字输入」用。
 	 *
 	 * <p>只覆写回车提交；Esc 由 {@link UiScreen#beforeKey(int)} 在 Screen 关界面之前
@@ -787,10 +886,13 @@ public final class VersionedScreen extends Screen implements UiHost {
 		private static final int NUMPAD_ENTER = 335;
 
 		private final Runnable onCommit;
+		/** 失焦时的收口：把越界的内容钳到最近的边界。不退出输入模式。 */
+		private final Runnable onBlur;
 		private boolean committing;
 
 		NumberBox(Font font, int x, int y, int w, int h, String initial,
-				java.util.function.Consumer<String> onChange, Runnable onCommit) {
+				java.util.function.Consumer<String> onChange, Runnable onCommit,
+				Runnable onBlur) {
 			super(font, x, y, w, h, Component.literal(""));
 			this.setMaxLength(24);
 			this.setValue(initial == null ? "" : initial);
@@ -798,6 +900,28 @@ public final class VersionedScreen extends Screen implements UiHost {
 			// responder 要挂在 setValue 之后，否则构造时的初始值会被当成一次用户输入。
 			this.setResponder(onChange == null ? (java.util.function.Consumer<String>) ignored -> { } : onChange);
 			this.onCommit = onCommit;
+			this.onBlur = onBlur;
+		}
+
+		/**
+		 * 失焦时收口：超过上限 / 低于下限的内容就地钳到最近的边界。
+		 *
+		 * <p>用 {@code committing} 当重入锁 —— 提交成功后界面会把焦点收回框里
+		 * （{@code endNumber} 则会主动失焦），两条路都会再调一次 {@link #setFocused}，
+		 * 没有这个锁就会无限来回。</p>
+		 */
+		@Override
+		public void setFocused(boolean focused) {
+			boolean was = this.isFocused();
+			super.setFocused(focused);
+			if (!focused && was && !this.committing && this.onBlur != null) {
+				this.committing = true;
+				try {
+					this.onBlur.run();
+				} finally {
+					this.committing = false;
+				}
+			}
 		}
 
 		//? if >=1.21.11 {

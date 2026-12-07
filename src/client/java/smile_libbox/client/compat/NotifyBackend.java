@@ -47,6 +47,13 @@ public final class NotifyBackend implements Notifications.Backend {
 	private static Method flush;
 	private static Method shaderColor;
 	private static Method fontWidth;
+	/**
+	 * 1.21.8+ 的分层入口。GUI 从那个版本起改成「先抽取渲染状态、再统一提交」，
+	 * 同一层里的色块与文字按提交顺序混排 —— 通知不单独占一层时，就会和界面文字
+	 * 交错误排（表现是黑底和字糊在一起）。调一次本方法，通知整栈就压在新的一层上。
+	 * 更早的版本没有这个方法，解析结果为 null，退化成直接画。
+	 */
+	private static Method nextStratum;
 	private static boolean reflectionResolved;
 	private static boolean renderFailedLogged;
 
@@ -114,7 +121,10 @@ public final class NotifyBackend implements Notifications.Backend {
 			return;
 		}
 		try {
-			// 先算好每条的布局，再分两批提交：背景(gui 批)先 flush、文字(text 批)
+			// 先单独占一层：1.21.8+ 上不这么做的话，通知的黑底与文字会和界面文字
+			// 混在同一层里交错重排。老版本没有这个方法，stratum() 自动是空操作。
+			stratum();
+			// 再算好每条的布局，分两批提交：背景(gui 批)先 flush、文字(text 批)
 			// 后 flush，保证文字永远压在背景之上。
 			List<Layout> layouts = new ArrayList<>();
 			for (int i = ENTRIES.size() - 1; i >= 0; i--) {
@@ -182,6 +192,24 @@ public final class NotifyBackend implements Notifications.Backend {
 	}
 
 	/**
+	 * 进入新的一层（1.21.8+ 才有 {@code nextStratum()}；更早版本是无操作）。
+	 *
+	 * <p>这是「通知与界面文字混在一层」的根治手段：那一版之后 GUI 不再即时绘制，
+	 * 而是把每一笔攒成渲染状态再统一提交，同层内文字与色块会按提交顺序交错。
+	 * 通知要压在所有界面内容之上，就必须自己起一层。</p>
+	 */
+	private static void stratum() {
+		if (nextStratum == null) {
+			return;
+		}
+		try {
+			nextStratum.invoke(null);
+		} catch (Throwable ignored) {
+			// 分层只是观感优化：失败就按同层画，不影响通知能不能出现
+		}
+	}
+
+	/**
 	 * 把这一批顶点提交掉，保证后面的内容压在它之上。
 	 *
 	 * <p>1.20.1 ~ 1.21.5 的 {@code GuiGraphics} 有 {@code flush()}；1.21.8 起改成
@@ -231,6 +259,7 @@ public final class NotifyBackend implements Notifications.Backend {
 					new Class<?>[] { null, Component.class, int.class, int.class, int.class, boolean.class });
 		}
 		flush = find(type, "flush", void.class);
+		nextStratum = find(type, "nextStratum", void.class);
 		Class<?> font = Minecraft.getInstance().font.getClass();
 		// width(FormattedText)I / width(Component)I 都接受 Component，不能用
 		// Component.isAssignableFrom(实际) 判断——那是反方向，会匹配失败让整条通知消失。

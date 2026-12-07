@@ -117,6 +117,17 @@ public interface UiHost {
 	int textBox(int x, int y, int width, int height, String hint, String initial,
 			Consumer<String> onChange);
 
+	/**
+	 * 同 {@link #textBox}，额外在失焦时回调一次。
+	 *
+	 * <p>用来做「失焦兜底保存」：键入过程中内容合法就已实时写回，失焦时再确认一次，
+	 * 保证点到别处再关界面也不会漏掉最后一次编辑。</p>
+	 */
+	default int textBox(int x, int y, int width, int height, String hint, String initial,
+			Consumer<String> onChange, Runnable onBlur) {
+		return this.textBox(x, y, width, height, hint, initial, onChange);
+	}
+
 	String textBoxValue(int id);
 
 	boolean textBoxFocused(int id);
@@ -129,15 +140,23 @@ public interface UiHost {
 
 	/**
 	 * 建一个专用于整数的输入框：回车时触发 {@code onCommit}，每次内容变化触发
-	 * {@code onChange}（用来做实时合法性检测）。
+	 * {@code onChange}（用来做实时合法性检测），失焦时触发 {@code onBlur}。
 	 *
 	 * <p>这里<b>不过滤</b>输入字符：非法的字符必须能真的敲进去，界面层才能把它标红
-	 * 并在 tooltip 里说明原因；过滤掉了就永远看不到「为什么不对」。合法性判定由
+	 * 并说明原因；过滤掉了就永远看不到「为什么不对」。合法性判定由
 	 * {@link ConfigSpec.Row#numberError(String)} 统一负责。</p>
+	 *
+	 * <p>{@code onBlur} 用来在玩家点到别处时把越界内容钳到最近的边界 —— 回车与失焦
+	 * 是两条都会走收口逻辑的路径，缺一条就会出现「点了别处还留着 9999」。</p>
 	 *
 	 * <p>Esc 不在这里处理 —— 由 {@link UiScreen#beforeKey(int)} 在 Screen 抢先关界面之前
 	 * 拦下并转成「取消输入」。</p>
 	 */
+	default int numberBox(int x, int y, int width, int height, String initial,
+			Consumer<String> onChange, Runnable onCommit, Runnable onBlur) {
+		return this.numberBox(x, y, width, height, initial, onChange, onCommit);
+	}
+
 	int numberBox(int x, int y, int width, int height, String initial,
 			Consumer<String> onChange, Runnable onCommit);
 
@@ -201,4 +220,15 @@ public interface UiHost {
 	void open(Object screenHandle);
 
 	String tr(String key, Object... args);
+
+	/**
+	 * 弹一条左下角通知（走库的通知栈，与模组自己发的通知同一个队列）。
+	 *
+	 * <p>界面层是纯 Java 包，碰不到 {@code Component}，所以这里只传翻译键与参数，
+	 * 由宿主负责翻成 {@code Component} 再交给通知后端。</p>
+	 *
+	 * <p>默认什么都不做：不想在配置界面里弹提示的宿主可以不实现。</p>
+	 */
+	default void notify(String translationKey, Object... args) {
+	}
 }

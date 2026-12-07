@@ -165,6 +165,11 @@ public final class ConfigScreen implements UiScreen {
 	 * </ul>
 	 * 拖滑块时三者同步落位（{@link #dragging}），保证滑块与鼠标 1:1，不会「拖着拖着被缓动追尾」。
 	 */
+	/**
+	 * 静默模式：重建 / 切页时把未提交的文本填回输入框，「非法就弹通知」那套反馈不该
+	 * 在这里触发 —— 玩家没有做任何操作，只是切了个页。
+	 */
+	private boolean silent;
 	private double targetScroll;
 	private double easedScroll;
 	private int scroll;
@@ -275,13 +280,18 @@ public final class ConfigScreen implements UiScreen {
 		if (this.pendingBoxText.isEmpty()) {
 			return;
 		}
-		for (Slot slot : this.slots) {
-			String text = this.pendingBoxText.remove(slot.row);
-			if (!slot.boxOnly || text == null) {
-				continue;
+		this.silent = true;
+		try {
+			for (Slot slot : this.slots) {
+				String text = this.pendingBoxText.remove(slot.row);
+				if (!slot.boxOnly || text == null) {
+					continue;
+				}
+				this.host.textBoxValue(slot.numberId, text);
+				this.onNumberChanged(slot, text);
 			}
-			this.host.textBoxValue(slot.numberId, text);
-			this.onNumberChanged(slot, text);
+		} finally {
+			this.silent = false;
 		}
 		// 别的页上还没提交的文本留在缓存里，切回去时照样填回，不静默丢掉
 	}
@@ -467,7 +477,8 @@ public final class ConfigScreen implements UiScreen {
 						slot.numberId = this.host.numberBox(controlX, 0, this.configWidth, WIDGET_H,
 								String.valueOf(row.intValue),
 								text -> this.onNumberChanged(slot, text),
-								() -> this.commitNumber(slot));
+								() -> this.commitNumber(slot),
+								() -> this.settleNumber(slot));
 						this.host.textBoxColor(slot.numberId, NUMBER_TEXT_OK);
 						slot.numberMode = true;
 						break;
@@ -487,7 +498,8 @@ public final class ConfigScreen implements UiScreen {
 					slot.numberId = this.host.numberBox(controlX, 0, this.sliderWidth, WIDGET_H,
 							String.valueOf(row.intValue),
 							text -> this.onNumberChanged(slot, text),
-							() -> this.commitNumber(slot));
+							() -> this.commitNumber(slot),
+							() -> this.settleNumber(slot));
 					this.host.textBoxColor(slot.numberId, NUMBER_TEXT_OK);
 					this.host.widgetVisible(slot.numberId, false);
 					break;
@@ -507,7 +519,8 @@ public final class ConfigScreen implements UiScreen {
 					// 原版 EditBox：内容随便敲，合法性交给 row.stringError 判，
 					// 不在这里过滤字符 —— 过滤掉就永远看不到「哪里不对」
 					slot.mainId = this.host.textBox(controlX, 0, this.configWidth, WIDGET_H,
-							"", row.stringValue, text -> this.onStringChanged(slot, text));
+							"", row.stringValue, text -> this.onStringChanged(slot, text),
+							() -> this.settleString(slot));
 					this.refreshStringState(slot);
 					break;
 				}
@@ -772,22 +785,75 @@ public final class ConfigScreen implements UiScreen {
 		this.applySlot(slot);
 	}
 
-	/** 每次按键都走这里：校验正则与 min~max，非法立刻标红（鼠标悬停时另给原因与范围）。 */
+	/**
+	 * 每次按键都走这里：实时校验，合法就立刻写回配置。
+	 *
+	 * <p>行为按「合法 / 非法」两态切换：</p>
+	 * <ul>
+	 *   <li><b>合法</b>：立即写回，滑条 / 数值同步跟上 —— 不需要等回车。框里的文字
+	 *       保持玩家敲的样子（比如前导 0 不强改）。</li>
+	 *   <li><b>非法</b>：标红、<b>暂停写回</b>（配置保持上一次合法时的值），并弹一条
+	 *       「不合法的内容！」。原因只在悬停输入框时用一行说明。</li>
+	 * </ul>
+	 *
+	 * <p>注意是<b>暂停</b>而不是终止：玩家继续敲到内容重新匹配正则时，下一帧的键入
+	 * 又走「合法」分支，实时写回自动恢复，不需要再按一次回车。</p>
+	 *
+	 * <p>兜底：越界数字在回车或失焦时钳到最近的边界，见 {@link #commitNumber} /
+	 * {@link #settleNumber}。</p>
+	 */
 	private void onNumberChanged(Slot slot, String text) {
 		if (!slot.numberMode) {
 			return;
 		}
+		String previous = slot.numberError;
 		slot.numberError = slot.row.numberError(text);
 		slot.numberValid = slot.numberError == null;
 		this.host.textBoxColor(slot.numberId, slot.numberValid ? NUMBER_TEXT_OK : NUMBER_TEXT_BAD);
 		if (slot.boxOnly) {
-			// 只要输入框的行一直处在输入状态，这里只登记「正在改哪一行」，
-			// 不写配置 —— 写回发生在回车 / 关界面。
+			// 只要输入框的行一直处在输入状态：这里只登记「正在改哪一行」
 			this.activeNumber = slot;
+		}
+		if (slot.numberValid) {
+			// 合法就实时落地：不用等回车，玩家一边敲一边就能看到滑条 / 另一页跟着变
+			this.applyTypedNumber(slot, text);
+		} else if (previous == null) {
+			// 刚刚由合法变非法：只在这一刻提醒一次，不要每敲一个字符都刷一条
+			this.warnInvalid();
 		}
 	}
 
-	/** 每次键入都走这里：存值、按正则校验、非法标红；只有合法内容写回配置。 */
+	/** 合法输入实时写回：数字行按整数写，越界不可能走到这里（那样会先被判非法）。 */
+	private void applyTypedNumber(Slot slot, String text) {
+		String trimmed = text == null ? "" : text.trim();
+		if (trimmed.isEmpty()) {
+			return;
+		}
+		int parsed;
+		try {
+			parsed = Integer.parseInt(trimmed);
+		} catch (NumberFormatException ignored) {
+			return;
+		}
+		if (parsed == slot.row.intValue) {
+			return;
+		}
+		slot.row.intValue = parsed;
+		if (slot.row.intSave != null) {
+			slot.row.intSave.accept(parsed);
+		}
+		this.refreshResetState(slot.row, slot);
+		if (slot.mainId >= 0) {
+			this.host.sliderValue(slot.mainId, parsed);
+		}
+	}
+
+	/**
+	 * 字符串输入框：每次键入都走这里，实时校验。
+	 *
+	 * <p>合法就立刻写回配置；不合法标红并弹一条「不合法的内容！」通知，原文保留让玩家
+	 * 就地改 —— 与数字框同一套手感。具体原因（不符合哪条正则）只在悬停时用一行说明。</p>
+	 */
 	private void onStringChanged(Slot slot, String text) {
 		ConfigSpec.Row row = slot.row;
 		if (row.kind != ConfigSpec.Kind.STRING) {
@@ -795,11 +861,35 @@ public final class ConfigScreen implements UiScreen {
 		}
 		String value = text == null ? "" : text;
 		row.stringValue = value;
+		String previous = slot.stringError;
 		slot.stringError = row.stringError(value);
 		this.host.textBoxColor(slot.mainId,
 				slot.stringError == null ? NUMBER_TEXT_OK : NUMBER_TEXT_BAD);
-		if (slot.stringError == null && row.stringSave != null) {
-			row.stringSave.accept(value);
+		if (slot.stringError == null) {
+			if (row.stringSave != null) {
+				row.stringSave.accept(value);
+			}
+		} else if (previous == null) {
+			// 由合法变非法的那一下提醒一次即可，别每敲一个字符刷一条
+			this.warnInvalid();
+		}
+		this.refreshResetState(row, slot);
+	}
+
+	/**
+	 * 字符串行的<b>失焦兜底保存</b>。
+	 *
+	 * <p>键入过程中内容合法就已经实时写回，这里再确认一次，覆盖「敲完最后一个字符
+	 * 直接点别处 / 直接关界面」的情况。内容不合法则什么都不做：保留红字与原文让玩家
+	 * 继续改，替他把非法文本改成别的更莫名其妙。</p>
+	 */
+	private void settleString(Slot slot) {
+		ConfigSpec.Row row = slot.row;
+		if (row.kind != ConfigSpec.Kind.STRING || row.stringError(row.stringValue) != null) {
+			return;
+		}
+		if (row.stringSave != null) {
+			row.stringSave.accept(row.stringValue);
 		}
 		this.refreshResetState(row, slot);
 	}
@@ -842,27 +932,47 @@ public final class ConfigScreen implements UiScreen {
 	}
 
 	/**
-	 * 回车 / 再点切换键 / 关界面时尝试提交：合法才写回配置并切回滑条。
+	 * 回车 / 失焦 / 再点切换键 / 关界面时收口：把内容落成合法值。
 	 *
-	 * <p>非法输入<b>不提交</b>。回车时保持红字让用户就地改（要看原因与范围就把鼠标移到
-	 * 输入框上）；再点切换键或关界面则由调用方 {@code cancelNumber} 丢弃这次输入。点界面
-	 * 别的地方不会触发本方法 —— 输入模式只在回车、切换按钮或 Esc 时结束。</p>
+	 * <p>三种情况分开处理：</p>
+	 * <ul>
+	 *   <li><b>合法</b>：直接写回（其实键入时已经实时写过了，这里只收尾）；</li>
+	 *   <li><b>是数字但越界</b>：钳到<b>最近的边界</b> —— 超过 max 就落 max，低于 min
+	 *       就落 min。这是「按回车 / 失焦就改成最近的限」那条需求；</li>
+	 *   <li><b>根本不是数字</b>（不符合正则）：什么都不做，保持红字与原文让玩家继续改，
+	 *       同时弹通知提醒。返回 {@code false} 让调用方知道没提交成功。</li>
+	 * </ul>
 	 *
-	 * @return 是否成功提交；{@code false} 表示内容非法、仍停留在数字输入模式
+	 * @return 是否成功提交；{@code false} 表示内容不是数字，仍停留在输入模式
 	 */
 	private boolean commitNumber(Slot slot) {
 		if (slot == null || !slot.numberMode) {
 			return true;
 		}
 		String raw = this.host.textBoxValue(slot.numberId);
-		if (slot.row.numberError(raw) != null) {
-			this.onNumberChanged(slot, raw);
-			if (this.activeNumber == slot) {
-				this.host.textBoxFocus(slot.numberId, true);
+		String error = slot.row.numberError(raw);
+		if (error != null) {
+			if (!"range_error".equals(error)) {
+				// 不是数字（含空框）：按正则判非法，不钳值、保持红字原文。
+				// 通知由 onNumberChanged 在「由合法变非法」时发，这里不重复发
+				this.onNumberChanged(slot, raw);
+				if (this.activeNumber == slot) {
+					this.host.textBoxFocus(slot.numberId, true);
+				}
+				return false;
 			}
+			// 是数字但越界：钳到最近的边界再落地
+			this.clampNearest(slot, raw);
+			return true;
+		}
+		int parsed;
+		try {
+			parsed = Integer.parseInt(raw.trim());
+		} catch (NumberFormatException impossible) {
+			// numberError 已经放行，理论上到不了这里；保守地当成未提交
+			this.onNumberChanged(slot, raw);
 			return false;
 		}
-		int parsed = Integer.parseInt(raw.trim());
 		this.slide(slot.row, slot, parsed);
 		if (slot.mainId >= 0) {
 			this.host.sliderValue(slot.mainId, slot.row.intValue);
@@ -880,6 +990,81 @@ public final class ConfigScreen implements UiScreen {
 		}
 		this.endNumber(slot);
 		return true;
+	}
+
+	/**
+	 * 越界值钳到最近的边界并落地；提交路径会顺带结束输入模式。
+	 *
+	 * <p>「最近的限」按数值距离算：{@code max=100} 时填 150 落 100、填 999 也落 100；
+	 * 负数区间同理。数字大到溢出 int（{@code 99999999999}）时按符号直接贴到对应边界，
+	 * 不尝试解析。</p>
+	 */
+	private void clampNearest(Slot slot, String raw) {
+		if (!this.applyClosestLimit(slot, raw)) {
+			return;
+		}
+		if (slot.boxOnly) {
+			if (this.activeNumber == slot) {
+				this.host.textBoxFocus(slot.numberId, true);
+			}
+			return;
+		}
+		this.endNumber(slot);
+	}
+
+	/**
+	 * 失焦时收口：只处理「是数字但越界」这一种。
+	 *
+	 * <p>与 {@link #commitNumber} 的区别是<b>不改变输入模式</b> —— 点一下别处不该
+	 * 让输入框消失，玩家点回来还能继续改。所以这里只做钳制，不调 {@code endNumber}。</p>
+	 *
+	 * <p>非数字内容完全不动：保持原文与红字，让玩家自己继续改；这时候替他把内容
+	 * 改成 min 或 max 反而更莫名其妙。</p>
+	 */
+	private void settleNumber(Slot slot) {
+		if (slot == null || !slot.numberMode) {
+			return;
+		}
+		this.applyClosestLimit(slot, this.host.textBoxValue(slot.numberId));
+	}
+
+	/**
+	 * 把「是数字但越界」的内容钳到最近的边界并写回；不是范围错误就什么都不做。
+	 *
+	 * <p>回车与失焦两条路共用这一份算术，避免「按回车钳了、点别处又漏了」。
+	 * 返回是否真的钳过。</p>
+	 */
+	private boolean applyClosestLimit(Slot slot, String raw) {
+		if (slot == null || !slot.numberMode) {
+			return false;
+		}
+		if (!"range_error".equals(slot.row.numberError(raw))) {
+			return false;
+		}
+		String text = raw == null ? "" : raw.trim();
+		int target;
+		try {
+			int parsed = Integer.parseInt(text);
+			target = parsed > slot.row.max ? slot.row.max
+					: parsed < slot.row.min ? slot.row.min : parsed;
+		} catch (NumberFormatException overflow) {
+			// 溢出 int 的超大数：正数贴 max、负数贴 min
+			target = text.startsWith("-") ? slot.row.min : slot.row.max;
+		}
+		this.slide(slot.row, slot, target);
+		this.host.textBoxValue(slot.numberId, String.valueOf(slot.row.intValue));
+		this.host.textBoxColor(slot.numberId, NUMBER_TEXT_OK);
+		slot.numberValid = true;
+		slot.numberError = null;
+		return true;
+	}
+
+	/** 弹一条「不合法的内容！」通知（左下角，走库的通知栈）。 */
+	private void warnInvalid() {
+		if (this.silent) {
+			return;
+		}
+		this.host.notify("smile_libbox.gui.invalid_content");
 	}
 
 	/** Esc：丢弃输入，值不变。 */
@@ -1175,20 +1360,15 @@ public final class ConfigScreen implements UiScreen {
 			int boxWidth = slot.boxOnly ? this.configWidth : this.sliderWidth;
 			boolean overNumber = inRect(mouseX, mouseY, controlX, widgetY,
 					boxWidth, WIDGET_H);
-			// 输入框里：只在内容非法时提示，避免盖住正在输入的字；错误提示整条用红字
+			// 输入框上只在内容非法时给**一行原因**（合法时什么都不弹，免得挡住正在键入的字）；
+			// 提示已经由左下角通知负责，这里只补「为什么不行」
 			if (overNumber && !slot.numberValid) {
-				h.tooltip(mouseX, mouseY, this.numberTip(slot), NUMBER_TEXT_BAD);
-				return;
-			}
-			boolean overSwitch = slot.switchId >= 0 && inRect(mouseX, mouseY,
-					controlX + this.sliderWidth + SWITCH_GAP, widgetY, SWITCH_W, WIDGET_H);
-			if (overSwitch) {
-				h.tooltip(mouseX, mouseY, this.numberTip(slot));
+				h.tooltip(mouseX, mouseY, this.numberReason(slot), NUMBER_TEXT_BAD);
 				return;
 			}
 		}
 
-		// 字符串输入框：内容不合法、且鼠标停在框上时才提示（合法时不弹，免得挡住正在键入的字）
+		// 字符串输入框：内容不合法且鼠标停在框上时，同样只给一行原因
 		if (hovered != null && hovered.stringError != null
 				&& this.overControl(mouseX, mouseY, hovered)) {
 			h.tooltip(mouseX, mouseY,
@@ -1266,29 +1446,21 @@ public final class ConfigScreen implements UiScreen {
 	}
 
 	/**
-	 * 数字输入框的提示内容。
+	 * 数字输入框非法时的<b>一行</b>原因。
 	 *
-	 * <p>非法时只有一行，按两类模板出：</p>
+	 * <p>「不合法的内容！」由左下角通知负责，这里只回答「为什么不行」：</p>
 	 * <ul>
-	 *   <li>内容不是正则能接受的 →「不合法的字符串！仅支持{正则名}」；</li>
+	 *   <li>内容不是正则可接受的 →「不合法的字符串！仅支持{正则名}」；</li>
 	 *   <li>是数字但越界 →「不合法的数字！仅支持{min}~{max}之间的数据」。</li>
 	 * </ul>
-	 *
-	 * <p>合法时（只在悬停切换键时才会走到）给范围与操作提示。</p>
 	 */
-	private List<String> numberTip(Slot slot) {
+	private List<String> numberReason(Slot slot) {
 		ConfigSpec.Row row = slot.row;
-		if (!slot.numberValid) {
-			if ("range_error".equals(slot.numberError)) {
-				return List.of(Ui.tr("smile_libbox.gui.number.bad_range",
-						String.valueOf(row.min), String.valueOf(row.max)));
-			}
-			return List.of(Ui.tr("smile_libbox.gui.number.bad_string", row.regexName()));
+		if ("range_error".equals(slot.numberError)) {
+			return List.of(Ui.tr("smile_libbox.gui.number.bad_range",
+					String.valueOf(row.min), String.valueOf(row.max)));
 		}
-		List<String> lines = new ArrayList<>(2);
-		lines.add(Ui.tr("smile_libbox.gui.number.range") + row.min + " ~ " + row.max);
-		lines.add(Ui.tr("smile_libbox.gui.number.tip"));
-		return lines;
+		return List.of(Ui.tr("smile_libbox.gui.number.bad_string", row.regexName()));
 	}
 
 	// ------------------------------------------------------------------ 排版与滚动

@@ -2,8 +2,6 @@
 	"smile_libbox.gui.done": "完成",
 	"smile_libbox.gui.number.bad_range": "不合法的数字！仅支持%s~%s之间的数据",
 	"smile_libbox.gui.number.bad_string": "不合法的字符串！仅支持%s",
-	"smile_libbox.gui.number.range": "允许范围：",
-	"smile_libbox.gui.number.tip": "回车确认 · Esc 取消 · 点右侧按钮切回滑条",
 	"smile_libbox.gui.off": "关",
 	"smile_libbox.gui.on": "开",
 	"smile_libbox.gui.regex.file": ".%s格式文件",
@@ -42,5 +40,6 @@
 	"smile_libbox.example.combat.slam.tip": "开启后悬停，可看到文本组件格式的提示",
 	"smile_libbox.example.tip.slam": "已开启：这条提示是 JSON 文本组件",
 	"smile_libbox.example.test.button": "测试弹出框",
-	"smile_libbox.example.test.message": "测试消息：你点了示例配置里的按钮"
+	"smile_libbox.example.test.message": "测试消息：你点了示例配置里的按钮",
+	"smile_libbox.gui.invalid_content": "不合法的内容！"
 }
