@@ -23,8 +23,21 @@ import smile_libbox.api.notify.Notifications;
 public final class NotifyBackend implements Notifications.Backend {
 	private static final Logger LOGGER = LoggerFactory.getLogger("smile_libbox/NotifyBackend");
 
-	/** 距左下角的边距（GUI 像素）。 */
+	/** 距左下角的左右边距（GUI 像素）。 */
 	private static final int MARGIN = 4;
+	/**
+	 * 距屏幕底部的安全距离：通知栈整块抬到主菜单版本号那一行之上。
+	 *
+	 * <p>这一条是<b>备用方案</b>的核心，也是唯一不依赖渲染层的保证。主菜单的
+	 * 版本号（{@code "Minecraft x.y.z"}）画在 {@code height - 10} 那一行，
+	 * 而通知原先的底框正好占 {@code height-15 ~ height-2} —— 两者的垂直范围完全
+	 * 重叠，横向够宽时必然撞在一起。谁在上层只决定「谁盖谁」，重叠本身不会被
+	 * 任何分层修好。</p>
+	 *
+	 * <p>所以不再赌分层：底边留出 16px，反正 {@code height - 10} 之上。代价只是
+	 * 通知整体抬高 12px，游戏内观感几乎没区别。</p>
+	 */
+	private static final int BOTTOM_MARGIN = 16;
 	private static final int LINE_HEIGHT = 9;
 	/**
 	 * 底框相对文字的垂直余量（上下各一份）。
@@ -39,8 +52,15 @@ public final class NotifyBackend implements Notifications.Backend {
 	private static final int BG_PAD = 2;
 	/** 行距要容得下「底框高度 + 一点缝」，否则相邻两条的底框会互相压。 */
 	private static final int ROW_PITCH = LINE_HEIGHT + BG_PAD * 2 + 1;
-	/** 聊天框同款半透明黑底；打开 GUI 时最多只留 1 条，避免遮住界面文字。 */
-	private static final int BG_COLOR = 0x80000000;
+	/**
+	 * 底框颜色：几乎不透明的深色。
+	 *
+	 * <p>原来是 {@code 0x80000000}（聊天框同款半透明）。半透明的前提是「下面没有
+	 * 需要读的东西」，可主菜单底下就是闪烁的星空和版本号 —— 透过来的景象会把
+	 * 文字衬得发糊，看起来像「没画出底框」。提高到约 88% 不透明之后，底框在任何
+	 * 背景上都成立，同一条通知不会再因为背后内容不同而时清时浊。</p>
+	 */
+	private static final int BG_COLOR = 0xE0000000;
 	private static final int TEXT_COLOR = 0xFFFFFFFF;
 
 	private static final long DWELL_MS = 4000L;
@@ -190,8 +210,7 @@ public final class NotifyBackend implements Notifications.Backend {
 		if (alpha <= 0.01F) {
 			return null;
 		}
-		float y = screenHeight - MARGIN - LINE_HEIGHT - entry.slot * ROW_PITCH
-				+ (1.0F - enter) * ROW_PITCH * 0.9F;
+		float y = screenHeight - BOTTOM_MARGIN - LINE_HEIGHT - entry.slot * ROW_PITCH;
 		int width = (int) fontWidth.invoke(Minecraft.getInstance().font, entry.text);
 		int x = MARGIN - Math.round(exit * (width + MARGIN * 2 + 24));
 		return new Layout(entry.text, x, Math.round(y), width, alpha);
