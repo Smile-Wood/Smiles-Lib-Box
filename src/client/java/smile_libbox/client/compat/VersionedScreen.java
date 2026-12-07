@@ -165,10 +165,12 @@ public final class VersionedScreen extends Screen implements UiHost {
 				|| this.listBottom <= this.listTop) {
 			return;
 		}
+		int hoverX = this.hoverX(mouseX, mouseY);
+		int hoverY = this.hoverY(mouseX, mouseY);
 		graphics.enableScissor(this.listLeft, this.listTop, this.listRight, this.listBottom);
 		for (AbstractWidget widget : this.listWidgets) {
 			if (widget.visible && this.intersectsList(widget)) {
-				widget.extractRenderState(graphics, mouseX, mouseY, partialTick);
+				widget.extractRenderState(graphics, hoverX, hoverY, partialTick);
 			}
 		}
 		graphics.disableScissor();
@@ -179,15 +181,37 @@ public final class VersionedScreen extends Screen implements UiHost {
 				|| this.listBottom <= this.listTop) {
 			return;
 		}
+		int hoverX = this.hoverX(mouseX, mouseY);
+		int hoverY = this.hoverY(mouseX, mouseY);
 		graphics.enableScissor(this.listLeft, this.listTop, this.listRight, this.listBottom);
 		for (AbstractWidget widget : this.listWidgets) {
 			if (widget.visible && this.intersectsList(widget)) {
-				widget.render(graphics, mouseX, mouseY, partialTick);
+				widget.render(graphics, hoverX, hoverY, partialTick);
 			}
 		}
 		graphics.disableScissor();
 	}
 	//?}
+
+	/**
+	 * 喂给行内控件用于判悬停的 X 坐标。
+	 *
+	 * <p>原版 {@code AbstractWidget#render} 用「鼠标是否落在自己矩形内」决定要不要画
+	 * 悬停高亮，它不知道列表裁剪切掉了哪一块。于是行滚到列表边界时，出界那一半虽然
+	 * 已经被 scissor 裁掉看不见了，控件自己仍然认为鼠标悬停在上面 —— 表现为
+	 * 「指针在页签上，下面的按钮却亮着」。</p>
+	 *
+	 * <p>修法是改渲染时喂给它的坐标而不是改事件：鼠标在列表外就传一个永远命中不了的
+	 * 值，控件自然认为没悬停。事件派发仍用真实坐标，所以把滑条拖到列表外还能继续拖。</p>
+	 */
+	private int hoverX(int mouseX, int mouseY) {
+		return this.inList(mouseX, mouseY) ? mouseX : -1_000_000;
+	}
+
+	/** 与 {@link #hoverX} 同源：列表外时一起换成永远命中不了的值。 */
+	private int hoverY(int mouseX, int mouseY) {
+		return this.inList(mouseX, mouseY) ? mouseY : -1_000_000;
+	}
 
 	/** 控件是否与列表可视区相交（完全滚出去的行直接跳过，省一次贴图）。 */
 	private boolean intersectsList(AbstractWidget widget) {

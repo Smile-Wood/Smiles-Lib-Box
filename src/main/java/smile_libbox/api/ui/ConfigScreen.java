@@ -522,8 +522,9 @@ public final class ConfigScreen implements UiScreen {
 			}
 			// 行内控件统一改成「随列表滚动 + 裁在列表矩形里画」。
 			// 放在这里而不是各个 case 里：以后再加控件类型不会漏掉，漏一个就会有一条
-			// 滚出可视区的行把按钮糊到页签上
-			for (int id : new int[] { slot.mainId, slot.switchId, slot.numberId }) {
+			// 滚出可视区的行把按钮糊到页签上。重置键是最容易漏的那个 —— 它不在
+			// switch(row.kind) 里，而是每个可重置行统一追加的
+			for (int id : new int[] { slot.mainId, slot.switchId, slot.numberId, slot.resetId }) {
 				if (id >= 0) {
 					this.host.listWidget(id);
 				}
@@ -1167,7 +1168,8 @@ public final class ConfigScreen implements UiScreen {
 		}
 
 		Slot slot = this.activeNumber;
-		if (slot != null && slot.numberMode && slot.visible) {
+		if (slot != null && slot.numberMode && slot.visible
+				&& mouseY >= this.listTop && mouseY <= this.listBottom) {
 			int controlX = LIST_X + this.labelWidth + LABEL_GAP;
 			int widgetY = slot.y + (slot.height - WIDGET_H) / 2;
 			int boxWidth = slot.boxOnly ? this.configWidth : this.sliderWidth;
@@ -1227,8 +1229,15 @@ public final class ConfigScreen implements UiScreen {
 	 * <p>滑块行实际只占 {@code sliderWidth + 切换键}（比 {@code configWidth} 窄），
 	 * 用整条 {@code configWidth} 判断会让右侧空白也算「在控件上」。条件 tooltip 就是
 	 * 按这个判定决定要不要弹，所以必须给准。</p>
+	 *
+	 * <p>另外要把命中夹在列表可视区内：行是像素级滚动的，滚到边缘时它只有一部分露在
+	 * 外面，{@code slot.y} 指的那块区域可能已经被 scissor 裁掉了。控件矩形仍在原处，
+	 * 如果不夹这一步，指针停在页签上也能命中下面那半截行、弹出它的提示。</p>
 	 */
 	private boolean overControl(double mouseX, double mouseY, Slot slot) {
+		if (mouseY < this.listTop || mouseY > this.listBottom) {
+			return false;
+		}
 		int controlX = LIST_X + this.labelWidth + LABEL_GAP;
 		int widgetY = slot.y + (slot.height - WIDGET_H) / 2;
 		int width = slot.row.kind == ConfigSpec.Kind.SLIDER && !slot.boxOnly
@@ -1237,8 +1246,17 @@ public final class ConfigScreen implements UiScreen {
 		return inRect(mouseX, mouseY, controlX, widgetY, width, WIDGET_H);
 	}
 
-	/** 鼠标纵坐标命中的可见行。整行吸附滚动保证行与行不重叠，命中一个就返回。 */
+	/**
+	 * 鼠标纵坐标命中的可见行。
+	 *
+	 * <p>{@code slot.visible} 只表示「有一部分露在列表里」，像素级滚动时半截行也算
+	 * 可见 —— 但它露在外面的那一半在视觉上已经被裁掉了，不该再响应悬停。所以这里
+	 * 先要求鼠标在列表可视区内，再按行区间命中。</p>
+	 */
 	private Slot rowAt(double mouseY) {
+		if (mouseY < this.listTop || mouseY > this.listBottom) {
+			return null;
+		}
 		for (Slot slot : this.slots) {
 			if (slot.visible && mouseY >= slot.y && mouseY < slot.y + slot.height) {
 				return slot;
