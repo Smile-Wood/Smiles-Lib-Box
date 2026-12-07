@@ -1,0 +1,1135 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>InfoBar 动效预览 v2 · Smile's Lib Box</title>
+<style>
+  :root {
+    --bg: #0a0e13;
+    --panel: #131a22;
+    --line: #26323d;
+    --line-soft: #1e2831;
+    --text: #e6edf3;
+    --muted: #8a9aa8;
+    --muted-2: #61707d;
+    --accent: #4da3ff;
+
+    --bar-a: 0.95;
+    --bar-accent: #4da3ff;
+    --bar-bm: 16px;
+    --bar-w: 240px;
+    --toast-a: 0.95;
+
+    --t-enter-delay: 130ms;
+    --t-enter-dur: 240ms;
+    --t-exit-dur: 260ms;
+    --t-text: 260ms;
+    --t-icon: 240ms;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    min-height: 100vh;
+    background: radial-gradient(1100px 520px at 50% -12%, #16222c 0%, transparent 68%), var(--bg);
+    color: var(--text);
+    font: 14px/1.55 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+    padding: 22px 24px 40px;
+  }
+
+  h1 { margin: 0 0 2px; font-size: 17px; font-weight: 650; letter-spacing: .2px; }
+  .sub { color: var(--muted); font-size: 12.5px; margin-bottom: 16px; line-height: 1.65; }
+  .sub code { color: #a8c4dc; }
+
+  .wrap { display: flex; gap: 18px; align-items: flex-start; }
+  .left { flex: 1 1 auto; min-width: 0; }
+  .right { width: 348px; flex: 0 0 348px; }
+
+  .card { background: linear-gradient(180deg, var(--panel), #10171e); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .card + .card { margin-top: 14px; }
+  .card-h { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border-bottom: 1px solid var(--line-soft); font-size: 12px; color: var(--muted); letter-spacing: .3px; }
+  .card-h .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+  .card-b { padding: 14px; }
+
+  /* ---------------- 舞台 ---------------- */
+  .stage { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #05090c; overflow: hidden; }
+  .pano {
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(58% 48% at 22% 20%, rgba(38, 92, 112, .85), transparent 62%),
+      radial-gradient(48% 44% at 78% 26%, rgba(58, 46, 96, .75), transparent 62%),
+      radial-gradient(72% 62% at 50% 104%, rgba(24, 74, 54, .8), transparent 70%),
+      linear-gradient(#0d1a22, #04080a);
+  }
+  .pano::after { content: ""; position: absolute; inset: 0; background-image: repeating-linear-gradient(0deg, rgba(255,255,255,.014) 0 1px, transparent 1px 3px); opacity: .5; }
+  .logo {
+    position: absolute; left: 50%; top: 34%; transform: translateX(-50%);
+    font-size: clamp(22px, 4.4vw, 42px); font-weight: 900; letter-spacing: .14em;
+    color: #cdd6cb; text-shadow: 0 3px 0 #2b3730, 0 5px 0 #16201b, 0 0 26px rgba(120, 220, 160, .12);
+    white-space: nowrap; user-select: none;
+  }
+  .splash {
+    position: absolute; left: 50%; top: 16%; transform: translateX(-8%) rotate(-14deg);
+    font-size: 11px; font-weight: 700; color: #ffe14d; text-shadow: 0 2px 0 #8a6a00; user-select: none;
+  }
+  /* 真实 MC：9px 字体、drawString 在 height-10，占底部 9~10px */
+  .version {
+    position: absolute; right: 4px; bottom: 0;
+    font-size: 9px; line-height: 1; color: #fff; text-shadow: 1px 1px 0 #000;
+    user-select: none; z-index: 20;
+  }
+  .vguide {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 9px;
+    border-top: 1px dashed rgba(255, 92, 92, .45);
+    background: rgba(255, 70, 70, .06);
+    display: none; z-index: 19;
+  }
+  .vguide span { position: absolute; left: 4px; top: -11px; font-size: 9px; color: rgba(255,140,140,.85); background: rgba(0,0,0,.5); padding: 0 3px; }
+  body.show-guide .vguide { display: block; }
+
+  /* ---------------- 信息条 ---------------- */
+  .bar {
+    position: absolute;
+    bottom: var(--bar-bm);
+    width: var(--bar-w);
+    display: flex;
+    align-items: stretch;
+    background: rgba(0, 0, 0, var(--bar-a));
+    border: 1px solid rgba(255, 255, 255, .12);
+    border-radius: 3px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, .45);
+    overflow: hidden;
+    z-index: 30;
+
+    opacity: 0;
+    visibility: hidden;
+    /* 下进下出：整条从屏幕下方升起 / 沉下去 */
+    --out-y: calc(100% + 40px);
+    transform: translateY(var(--out-y));
+    transition:
+      opacity var(--t-enter-dur) cubic-bezier(.22, .9, .24, 1) var(--t-enter-delay),
+      transform var(--t-enter-dur) cubic-bezier(.22, .9, .24, 1) var(--t-enter-delay);
+  }
+  .bar[data-anchor="left"] { left: 4px; }
+  .bar[data-anchor="right"] { right: 4px; }
+
+  .bar.in { visibility: visible; opacity: 1; transform: translateY(0); }
+  .bar.out {
+    visibility: visible; opacity: 0; transform: translateY(var(--out-y));
+    transition:
+      opacity var(--t-exit-dur) cubic-bezier(.5, 0, .75, .25),
+      transform var(--t-exit-dur) cubic-bezier(.5, 0, .75, .25);
+  }
+
+  .bar-accent { flex: 0 0 4px; background: var(--bar-accent); box-shadow: 0 0 10px -2px var(--bar-accent); }
+
+  .bar-track {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 7px;
+    overflow: hidden;
+    font: 600 13px system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  .bar-track[data-align="right"] { justify-content: flex-end; }
+
+  /* ---- 单项 ---- */
+  .item { flex: 0 0 auto; will-change: transform; }
+  .item.new { animation: itemIn 220ms ease-out; }
+  @keyframes itemIn { from { opacity: 0; } to { opacity: 1; } }
+
+  /* 文字：单槽，纵向升降（手机状态栏那种） */
+  .item.text {
+    position: relative;
+    height: 15px;
+    line-height: 15px;
+    overflow: hidden;
+    color: #fff;
+    text-shadow: 1px 1px 0 rgba(0, 0, 0, .9);
+    white-space: nowrap;
+  }
+  .item.text .t {
+    display: block;
+    transition: transform var(--t-text) cubic-bezier(.3, .9, .3, 1), opacity var(--t-text) ease;
+  }
+  .item.text .t.t-in { transform: translateY(112%); opacity: 0; }
+  .item.text .t.t-out { position: absolute; left: 0; top: 0; transform: translateY(-112%); opacity: 0; }
+
+  /* 图标：高度固定、宽度按比例（= 自动缩放） */
+  .item.icon { height: 15px; display: flex; align-items: center; }
+  .item.icon .ico {
+    height: 100%;
+    border-radius: 2px;
+    display: flex; align-items: center; justify-content: center;
+    font: 700 9px/1 system-ui, sans-serif;
+    color: rgba(255, 255, 255, .92);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22);
+    text-shadow: 0 1px 0 rgba(0, 0, 0, .5);
+  }
+
+  /* 折叠汇总 */
+  .item.chip {
+    height: 15px; line-height: 15px;
+    padding: 0 3px;
+    color: #cfdae5;
+    background: rgba(255, 255, 255, .12);
+    border-radius: 2px;
+    font-size: 11.5px;
+    white-space: nowrap;
+  }
+
+  /* ---------------- 临时通知 ---------------- */
+  .toasts { position: absolute; display: flex; flex-direction: column; gap: 2px; z-index: 29; max-width: 62%; }
+  .toasts[data-anchor="left"] { left: 4px; align-items: flex-start; }
+  .toasts[data-anchor="right"] { right: 4px; align-items: flex-end; }
+  .toast {
+    display: flex; align-items: stretch;
+    background: rgba(0, 0, 0, var(--toast-a));
+    border: 1px solid rgba(255, 255, 255, .1);
+    border-radius: 2px; box-shadow: 0 2px 5px rgba(0, 0, 0, .4);
+    overflow: hidden; opacity: 0; transform: translateY(10px);
+    transition: opacity var(--t-enter-dur) ease var(--t-enter-delay), transform var(--t-enter-dur) ease var(--t-enter-delay);
+  }
+  .toast.in { opacity: 1; transform: none; }
+  .toast.out { opacity: 0; transform: translateY(10px); transition: opacity 200ms ease, transform 200ms ease; }
+  .toast-accent { flex: 0 0 3px; background: var(--bar-accent); }
+  .toast-text { padding: 3px 8px; font-size: 12.5px; color: #fff; text-shadow: 1px 1px 0 rgba(0,0,0,.85); white-space: nowrap; }
+
+  /* ---------------- 控件 ---------------- */
+  .row { display: flex; align-items: center; gap: 10px; margin-bottom: 11px; }
+  .row:last-child { margin-bottom: 0; }
+  .row > label { flex: 0 0 78px; color: var(--muted); font-size: 12px; }
+  .row > .val { flex: 0 0 56px; text-align: right; font-size: 11.5px; color: #a8c4dc; font-variant-numeric: tabular-nums; }
+
+  input[type="range"] { -webkit-appearance: none; appearance: none; flex: 1 1 auto; height: 4px; border-radius: 2px; background: #24303b; outline: none; }
+  input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 13px; height: 13px; border-radius: 50%; background: #cfe4f7; border: 2px solid #2b3a47; cursor: pointer; }
+  input[type="color"] { width: 34px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; cursor: pointer; }
+  input[type="number"] { background: #0d141a; border: 1px solid var(--line); color: var(--text); border-radius: 5px; padding: 4px 7px; font-size: 12px; width: 100%; font-family: inherit; }
+  input[type="number"]:focus { outline: 1px solid #3b5a76; }
+
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+  .seg button { flex: 1 1 0; background: #0d141a; color: var(--muted); border: 0; padding: 4px 0; font-size: 12px; cursor: pointer; font-family: inherit; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: #1d3a55; color: #d8ecff; }
+
+  .swatches { display: flex; gap: 6px; }
+  .sw { width: 18px; height: 18px; border-radius: 4px; cursor: pointer; border: 1px solid rgba(255,255,255,.16); }
+  .sw.on { outline: 2px solid #dbeaf7; outline-offset: 1px; }
+
+  .chk { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; cursor: pointer; }
+  .chk input { accent-color: var(--accent); }
+
+  .btns { display: flex; flex-wrap: wrap; gap: 7px; }
+  button.act {
+    background: #16222c; color: #cfe0ee; border: 1px solid #2b3a47; border-radius: 6px;
+    padding: 6px 10px; font-size: 12px; cursor: pointer;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    transition: background .12s, border-color .12s, transform .08s;
+  }
+  button.act:hover { background: #1d2e3b; border-color: #3b5570; }
+  button.act:active { transform: translateY(1px); }
+  button.act.primary { background: #17394f; border-color: #2f6187; color: #dbeeff; }
+  button.act.danger { background: #3a1c1f; border-color: #6b2b32; color: #ffd9dc; }
+
+  .inline { display: flex; gap: 7px; align-items: center; }
+  .inline .cap { font-size: 11.5px; color: var(--muted-2); white-space: nowrap; }
+  .inline input[type="number"] { width: 58px; }
+
+  .log { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11.5px; line-height: 1.7; max-height: 176px; overflow: auto; color: #9fb3c4; }
+  .log .t { color: #4e6577; }
+  .log .k { color: #7fd0a0; }
+  .log .a { color: #e2c07a; }
+  .log .e { color: #ff9a9a; }
+  .log .w { color: #d3a4ff; }
+
+  pre.code { margin: 0; padding: 12px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11.5px; line-height: 1.65; color: #b9cadb; overflow: auto; max-height: 300px; background: #0b1116; }
+  pre.code .cm { color: #4e6577; }
+  pre.code .kw { color: #7aa2f7; }
+  pre.code .st { color: #9ece6a; }
+  pre.code .fn { color: #e0af68; }
+
+  table.api { width: 100%; border-collapse: collapse; font-size: 12px; }
+  table.api th, table.api td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
+  table.api th { color: var(--muted); font-weight: 500; font-size: 11.5px; }
+  table.api td code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; color: #a8c4dc; font-size: 11.5px; }
+  table.api td.d { color: var(--muted); }
+
+  .hint { color: var(--muted-2); font-size: 11.5px; margin-top: 9px; line-height: 1.6; }
+
+  @media (max-width: 1080px) { .wrap { flex-direction: column; } .right { width: 100%; flex: 1 1 auto; } }
+</style>
+</head>
+<body>
+
+<h1>InfoBar 动效预览 v2</h1>
+<div class="sub">
+  下进下出 · 文字纵向升降 · 图标横向平移 · 折叠汇总 · 逐条显示。<br>
+  左侧舞台底部的红色虚线可开：那是主菜单版本号所在的横带（<code>y = height − 10</code>）。
+</div>
+
+<div class="wrap">
+  <div class="left">
+
+    <div class="card">
+      <div class="card-h"><span class="dot"></span>舞台 · 16:9</div>
+      <div class="stage" id="stage">
+        <div class="pano"></div>
+        <div class="splash">也试试 InfoBar!</div>
+        <div class="logo">MINECRAFT</div>
+        <div class="vguide"><span>版本号带 height−10</span></div>
+        <div class="version">Minecraft 1.21.1</div>
+
+        <div class="toasts" id="toasts" data-anchor="left"></div>
+
+        <div class="bar" id="bar" data-anchor="left">
+          <div class="bar-accent"></div>
+          <div class="bar-track" id="track" data-align="left"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h"><span class="dot"></span>API · 点一下等于调一次</div>
+      <div class="card-b">
+        <div class="btns">
+          <button class="act primary" onclick="demoShowText()">show(3 段文字)</button>
+          <button class="act" onclick="demoShowMixed()">show(图标+文字)</button>
+          <button class="act" onclick="InfoBar.refresh()">refresh()</button>
+          <button class="act" onclick="InfoBar.delete()">delete()</button>
+        </div>
+
+        <div class="btns" style="margin-top:9px">
+          <button class="act" onclick="demoChange()">change(i, 列表)</button>
+          <button class="act" onclick="InfoBar.pop(num('idx'))">pop(i | −1)</button>
+          <button class="act" onclick="demoInsert()">insert(i | −1, 列表)</button>
+          <button class="act" onclick="demoMany()">灌 12 个（测折叠）</button>
+        </div>
+
+        <div class="inline" style="margin-top:10px">
+          <span class="cap">索引</span>
+          <input type="number" id="idx" value="0" min="-1" step="1">
+          <span class="cap">−1 仅在 pop / insert 中有效（末尾）</span>
+        </div>
+
+        <div class="btns" style="margin-top:12px">
+          <button class="act" onclick="demoToasts()">连发 6 条通知</button>
+          <button class="act" onclick="clearToasts()">清空通知</button>
+          <button class="act" onclick="InfoBar.reset()">reset()</button>
+        </div>
+        <div class="hint">
+          「灌 12 个」用于观察折叠：开启折叠后条宽固定为初始宽度，保留当前文字 + 本次变更的图标 + 最早一个图标，其余汇总成 <code>…+N</code>。
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h"><span class="dot"></span>API 语义</div>
+      <div class="card-b" style="padding:0">
+        <table class="api">
+          <tr><th style="width:168px">调用</th><th>行为</th></tr>
+          <tr><td><code>init(方位, 宽度, 对齐, 色带)</code></td>
+              <td class="d">建立信息条。宽度是<b>初始默认长度</b>：不折叠时内容变长，条会跟着变宽；开启折叠后固定为这个宽度。</td></tr>
+          <tr><td><code>setCollapse(bool)</code></td>
+              <td class="d">允许折叠。溢出时保留「当前文字 + 本次变更的图标 + 最早加入的一个图标」，其余汇总成 <code>…+N</code>。</td></tr>
+          <tr><td><code>show(res… | list)</code></td>
+              <td class="d">首次：条从下方升入。之后：替换内容。一次给多个资源时<b>逐条显示，每条 4 秒</b>。</td></tr>
+          <tr><td><code>refresh()</code></td>
+              <td class="d">重新测量 / 重算折叠。条未显示时用它带已有资源出现。</td></tr>
+          <tr><td><code>change(i, res | list)</code></td>
+              <td class="d">替换第 <code>i</code> 项。变长时后续项按对齐方向整体平移；可传列表（等于「替换成多项」）。</td></tr>
+          <tr><td><code>insert(i, res | list)</code></td>
+              <td class="d">在 <code>i</code> 处插入；<code>−1</code> 追加末尾。同样接受列表。</td></tr>
+          <tr><td><code>pop(i)</code></td>
+              <td class="d">删除第 <code>i</code> 项；<code>−1</code> 表示最后一项。</td></tr>
+          <tr><td><code>delete()</code></td>
+              <td class="d">整条<b>向下</b>沉出屏幕。</td></tr>
+        </table>
+      </div>
+    </div>
+
+  </div>
+
+  <div class="right">
+
+    <div class="card">
+      <div class="card-h"><span class="dot"></span>外观</div>
+      <div class="card-b">
+        <div class="row"><label>不透明度</label><input type="range" id="opacity" min="50" max="100" value="95"><span class="val" id="opacityV">0.95</span></div>
+        <div class="row"><label>色带颜色</label><input type="color" id="accent" value="#4da3ff"><div class="swatches" id="swatches"></div></div>
+        <div class="row"><label>锚点</label><div class="seg" id="anchorSeg" style="flex:1 1 auto"><button class="on" data-v="left">左下角</button><button data-v="right">右下角</button></div></div>
+        <div class="row"><label>对齐</label><div class="seg" id="alignSeg" style="flex:1 1 auto"><button class="on" data-v="left">左对齐</button><button data-v="right">右对齐</button></div></div>
+        <div class="row"><label>初始宽度</label><input type="range" id="width" min="120" max="420" value="240"><span class="val" id="widthV">240</span></div>
+        <div class="row"><label>距底边</label><input type="range" id="bm" min="0" max="60" value="16"><span class="val" id="bmV">16</span></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h"><span class="dot"></span>行为</div>
+      <div class="card-b">
+        <div class="row"><label>允许折叠</label><label class="chk" style="flex:1 1 auto"><input type="checkbox" id="collapse"> 溢出时汇总为 …+N</label></div>
+        <div class="row"><label>逐条间隔</label><input type="range" id="perItem" min="200" max="6000" step="100" value="4000"><span class="val" id="perItemV">4000</span></div>
+        <div class="row"><label>入场延迟</label><input type="range" id="delay" min="0" max="600" value="130"><span class="val" id="delayV">130</span></div>
+        <div class="row"><label>入场时长</label><input type="range" id="enterdur" min="80" max="700" value="240"><span class="val" id="enterdurV">240</span></div>
+        <div class="row"><label>退场时长</label><input type="range" id="exitdur" min="80" max="700" value="260"><span class="val" id="exitdurV">260</span></div>
+        <div class="row"><label>文字升降</label><input type="range" id="textdur" min="80" max="600" value="260"><span class="val" id="textdurV">260</span></div>
+        <div class="row"><label>图标平移</label><input type="range" id="icondur" min="80" max="600" value="240"><span class="val" id="icondurV">240</span></div>
+        <div class="row" style="margin-top:12px"><label class="chk" style="flex:1 1 auto"><input type="checkbox" id="guide"> 显示版本号横带</label></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h"><span class="dot"></span>等价 Java 调用</div>
+      <div class="card-b" style="padding:0"><pre class="code" id="code"></pre></div>
+    </div>
+
+    <div class="card">
+      <div class="card-h"><span class="dot"></span>调用日志</div>
+      <div class="card-b" style="padding:10px 12px"><div class="log" id="log"></div></div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+/* ==========================================================================
+   常量与测量
+   ========================================================================== */
+const FONT = '600 13px system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif';
+const ITEM_H = 15;     // 内容高度（图标高 / 文字行高）
+const GAP = 6;         // 项间距
+const PAD_X = 7;       // 条内左右内边距
+const ACCENT_W = 4;    // 色带宽度
+
+const CONFIG = {
+  anchor: 'left',
+  align: 'left',
+  initWidth: 240,
+  opacity: 0.95,
+  accent: '#4da3ff',
+  bottomMargin: 16,
+  collapse: false,
+  perItemMs: 4000,
+  enterDelay: 130,
+  enterDur: 240,
+  exitDur: 260,
+  textDur: 260,
+  iconDur: 240
+};
+
+const root = document.documentElement;
+const barEl = document.getElementById('bar');
+const trackEl = document.getElementById('track');
+const toastsEl = document.getElementById('toasts');
+const codeEl = document.getElementById('code');
+const logEl = document.getElementById('log');
+
+const ctx = document.createElement('canvas').getContext('2d');
+function measure(str) {
+  ctx.font = FONT;
+  return ctx.measureText(str).width;
+}
+</script>
+
+<script>
+/* ==========================================================================
+   InfoBar 数据模型
+   - items 是唯一数据源
+   - textId：当前显示的那一段文字（同一时刻最多一段）
+   - batchSeq：每次 show/change/insert 递增，标记「本次变更」
+   ========================================================================== */
+const ICON_POOL = [
+  { ch: 'A', c1: '#c94f4f', c2: '#7d2a2a', aspect: 1.0 },
+  { ch: 'B', c1: '#4f8fc9', c2: '#2a4f7d', aspect: 1.0 },
+  { ch: 'C', c1: '#5fb85f', c2: '#2c6b2c', aspect: 1.25 },
+  { ch: 'D', c1: '#c9a54f', c2: '#7d6428', aspect: 0.8 },
+  { ch: 'E', c1: '#9a5fc9', c2: '#57327d', aspect: 1.0 },
+  { ch: 'F', c1: '#4fc9bd', c2: '#287d74', aspect: 1.25 }
+];
+
+let seq = 0;
+function newId() { return 'i' + (++seq); }
+
+const InfoBar = {
+  items: [],
+  visible: false,
+  textId: null,
+  firstIconId: null,
+  batchSeq: 0,
+  queue: [],
+  timer: null,
+  els: new Map(),
+  /**
+   * 文字槽是**唯一且常驻**的 DOM 节点，不跟 item id 走。
+   *
+   * <p>这是「文字纵向升降」能成立的前提：换文字时必须复用同一个元素、在里面
+   * 同时挂「旧字升出 / 新字升入」两层；如果每次换内容都新建一个 div，旧节点
+   * 直接被删掉，就只剩淡入淡出，看不到升降。</p>
+   *
+   * <p>顺带地把「同一时刻只能有一段文字」变成了结构保证，而不是靠去重逻辑。</p>
+   */
+  textEl: null,
+
+  /* ---------------- 生命周期 ---------------- */
+
+  init(anchor, width, align, accent) {
+    if (anchor) CONFIG.anchor = anchor;
+    if (typeof width === 'number') CONFIG.initWidth = width;
+    if (align) CONFIG.align = align;
+    if (accent) CONFIG.accent = accent;
+    syncControls();
+    applyStyle();
+    this.log('init', `anchor=${CONFIG.anchor} width=${CONFIG.initWidth} align=${CONFIG.align}`);
+    return this;
+  },
+
+  setCollapse(on) {
+    CONFIG.collapse = !!on;
+    syncControls();
+    this.log('setCollapse', String(CONFIG.collapse));
+    this.rebuild(true);
+  },
+
+  /** 首次：自下而上入场；之后：替换内容。多资源 → 逐条显示。 */
+  show(...resources) {
+    const descs = flatten(resources).map(toItem);
+    if (!descs.length) { this.log('show', '空列表，忽略', 'e'); return; }
+
+    const first = !this.visible;
+    this.batchSeq++;
+    const batch = this.batchSeq;
+
+    this.clearTimer();
+    if (descs.length === 1) {
+      this.commit(descs[0], batch);
+      this.rebuild(true);
+    } else {
+      this.queue = descs.map(d => ({ item: d, batch }));
+      this.commit(this.queue.shift().item, batch);
+      this.normalizeText();
+      this.rebuild(true);
+      this.scheduleReveal();
+      this.log('show', `${descs.length} 项 → 逐条显示，每条 ${CONFIG.perItemMs}ms`, 'w');
+    }
+
+    if (first) {
+      this.visible = true;
+      barEl.classList.remove('in', 'out');
+      void barEl.offsetWidth;
+      barEl.classList.add('in');
+      this.log('show', '首次入场：自下而上', 'k');
+    } else if (descs.length === 1) {
+      this.log('show', '替换内容（不重播入场）', 'k');
+    }
+    applyStyle();
+  },
+
+  refresh() {
+    if (!this.visible) {
+      if (!this.items.length) { this.log('refresh', '没有内容可显示', 'e'); return; }
+      this.visible = true;
+      barEl.classList.remove('in', 'out');
+      void barEl.offsetWidth;
+      barEl.classList.add('in');
+      this.log('refresh', '首次显示：带已有内容入场', 'k');
+    } else {
+      this.log('refresh', '重算折叠 / 重新测量');
+    }
+    this.rebuild(true);
+    applyStyle();
+  },
+
+  /** 替换第 i 项；可传列表（= 替换成多项）。变长时后续项平移。 */
+  change(index, ...resources) {
+    const descs = flatten(resources).map(toItem);
+    if (!descs.length) { this.log('change', '空内容，忽略', 'e'); return; }
+    if (index < 0 || index >= this.items.length) {
+      this.log('change', `索引 ${index} 越界（0..${this.items.length - 1}）`, 'e');
+      return;
+    }
+    this.batchSeq++;
+    const batch = this.batchSeq;
+    this.items.splice(index, 1, ...descs.map(d => ({ ...d, batch })));
+    this.normalizeText(descs.find(d => d.kind === 'text'));
+    this.log('change', `[${index}] → ${descs.length} 项（后续项按对齐方向平移）`);
+    this.rebuild(true);
+    applyStyle();
+  },
+
+  pop(index) {
+    if (!this.items.length) { this.log('pop', '列表为空', 'e'); return; }
+    const i = index === -1 ? this.items.length - 1 : index;
+    if (i < 0 || i >= this.items.length) { this.log('pop', `索引 ${i} 越界`, 'e'); return; }
+    const removed = this.items.splice(i, 1)[0];
+    if (removed.kind === 'text' && removed.id === this.textId) this.textId = null;
+    if (removed.id === this.firstIconId) {
+      const next = this.items.find(x => x.kind === 'icon');
+      this.firstIconId = next ? next.id : null;
+    }
+    this.log('pop', `移除 [${i}]，剩 ${this.items.length} 项`);
+    this.rebuild(true);
+    applyStyle();
+  },
+
+  insert(index, ...resources) {
+    const descs = flatten(resources).map(toItem);
+    if (!descs.length) { this.log('insert', '空内容，忽略', 'e'); return; }
+    const i = index === -1 ? this.items.length : index;
+    if (i < 0 || i > this.items.length) {
+      this.log('insert', `索引 ${i} 越界（0..${this.items.length}）`, 'e');
+      return;
+    }
+    this.batchSeq++;
+    const batch = this.batchSeq;
+    const adding = descs.map(d => ({ ...d, batch }));
+    this.items.splice(i, 0, ...adding);
+    this.normalizeText(adding.filter(a => a.kind === 'text').pop());
+    this.log('insert', `在 [${i}] 插入 ${descs.length} 项`);
+    this.rebuild(true);
+    applyStyle();
+  },
+
+  delete() {
+    if (!this.visible) { this.log('delete', '本来就没显示', 'e'); return; }
+    this.visible = false;
+    this.clearTimer();
+    this.queue = [];
+    barEl.classList.remove('in');
+    barEl.classList.add('out');
+    this.log('delete', '整条向下沉出', 'e');
+    applyStyle();
+  },
+
+  reset() {
+    this.clearTimer();
+    this.queue = [];
+    this.items = [];
+    this.textId = null;
+    this.firstIconId = null;
+    this.visible = false;
+    barEl.classList.remove('in', 'out');
+    this.els.clear();
+    this.textEl = null;
+    trackEl.innerHTML = '';
+    this.log('reset', '清空');
+    applyStyle();
+  },
+
+  /* ---------------- 提交 / 批量 ---------------- */
+
+  commit(item, batch) {
+    const rec = { ...item, batch };
+    if (rec.kind === 'text') {
+      const prev = this.items.find(x => x.kind === 'text');
+      if (prev) {
+        const at = this.items.indexOf(prev);
+        this.items.splice(at, 1, rec);
+      } else {
+        this.items.push(rec);
+      }
+      this.textId = rec.id;
+      return;
+    }
+    this.items.push(rec);
+    if (rec.kind === 'icon' && !this.firstIconId) this.firstIconId = rec.id;
+  },
+
+  /** 同一时刻只允许一段文字：多出的删掉，保留最后加入的（可指定 keep） */
+  normalizeText(keep) {
+    const texts = this.items.filter(x => x.kind === 'text');
+    if (texts.length <= 1) {
+      this.textId = texts.length ? texts[0].id : null;
+      return;
+    }
+    const winner = keep && keep.kind === 'text'
+      ? texts.find(t => t.id === keep.id) || texts[texts.length - 1]
+      : texts[texts.length - 1];
+    this.items = this.items.filter(x => x.kind !== 'text' || x === winner);
+    this.textId = winner.id;
+  },
+
+  scheduleReveal() {
+    this.clearTimer();
+    if (!this.queue.length) return;
+    this.timer = setTimeout(() => {
+      const next = this.queue.shift();
+      const rec = { ...next.item, batch: next.batch };
+      if (rec.kind === 'text') {
+        const prev = this.items.find(x => x.kind === 'text');
+        if (prev) {
+          const at = this.items.indexOf(prev);
+          this.items.splice(at, 1, rec);
+        } else {
+          this.items.push(rec);
+        }
+        this.textId = rec.id;
+      } else {
+        this.items.push(rec);
+        if (rec.kind === 'icon' && !this.firstIconId) this.firstIconId = rec.id;
+      }
+      this.rebuild(true);
+      applyStyle();
+      this.log('reveal', `逐条：${rec.kind === 'text' ? rec.text : '图标'}`, 'w');
+      if (this.queue.length) this.scheduleReveal();
+    }, CONFIG.perItemMs);
+  },
+
+  clearTimer() {
+    if (this.timer) { clearTimeout(this.timer); this.timer = null; }
+  },
+
+  /* ---------------- 布局 ---------------- */
+
+  rebuild(animate) {
+    const before = animate ? this.snapshot() : null;
+    const plan = this.plan();
+    this.paint(plan);
+    if (before) this.playFlip(before);
+  },
+
+  snapshot() {
+    const map = new Map();
+    this.els.forEach((el, id) => map.set(id, el.getBoundingClientRect().left));
+    if (this.textEl && this.textEl.style.display !== 'none') {
+      map.set('__text', this.textEl.getBoundingClientRect().left);
+    }
+    return map;
+  },
+
+  /** 位置变了就左右平移过去（图标与文字槽同规则；文字槽的位移即「后项跟随」） */
+  playFlip(before) {
+    const shift = (el, id) => {
+      if (!el || !before.has(id)) return;
+      const dx = before.get(id) - el.getBoundingClientRect().left;
+      if (Math.abs(dx) < 0.5) return;
+      el.style.transition = 'none';
+      el.style.transform = `translateX(${dx}px)`;
+      requestAnimationFrame(() => {
+        el.style.transition = `transform ${CONFIG.iconDur}ms cubic-bezier(.22,.9,.24,1)`;
+        el.style.transform = 'translateX(0)';
+      });
+    };
+    this.els.forEach((el, id) => shift(el, id));
+    shift(this.textEl, '__text');
+  },
+
+  /** 这一帧画哪些项、条多宽 */
+  plan() {
+    let items = this.items.slice();
+    const maxW = CONFIG.initWidth - ACCENT_W - PAD_X * 2;
+
+    const total = list => list.reduce((s, i) => s + widthOf(i), 0)
+      + GAP * Math.max(0, list.length - 1);
+
+    let chip = 0;
+    if (CONFIG.collapse && items.length) {
+      const prio = it => {
+        if (it.kind === 'text') return 9;
+        if (it.batch === this.batchSeq) return 3;
+        if (it.id === this.firstIconId) return 2;
+        return 1;
+      };
+      while (items.length > 1) {
+        const need = total(items) + (chip > 0 ? chipWidth(chip) + GAP : 0);
+        if (need <= maxW) break;
+        let idx = -1, low = 99;
+        items.forEach((it, i) => {
+          if (it.kind === 'text') return;
+          const p = prio(it);
+          if (p < low) { low = p; idx = i; }
+        });
+        if (idx < 0) break;
+        items.splice(idx, 1);
+        chip = this.items.length - items.length;
+      }
+    }
+
+    const body = total(items) + (chip > 0 ? chipWidth(chip) + GAP : 0);
+    const natural = body + ACCENT_W + PAD_X * 2;
+    const width = CONFIG.collapse ? CONFIG.initWidth : Math.max(CONFIG.initWidth, natural);
+
+    return { items, chip, width };
+  },
+
+  paint(plan) {
+    barEl.style.width = plan.width + 'px';
+    trackEl.dataset.align = CONFIG.align;
+
+    const keep = new Set();
+
+    for (const it of plan.items) {
+      if (it.kind === 'text') {
+        // 文字：始终复用同一个槽
+        const el = this.ensureTextEl();
+        this.updateText(el, it);
+        keep.add('__text');
+        trackEl.appendChild(el);
+      } else {
+        const el = this.ensureIconEl(it);
+        keep.add(it.id);
+        trackEl.appendChild(el);
+      }
+    }
+
+    // 这次没有文字 → 把槽藏起来（不删，留着下次复用）
+    if (!keep.has('__text') && this.textEl) {
+      this.textEl.style.display = 'none';
+    } else if (this.textEl) {
+      this.textEl.style.display = '';
+    }
+
+    if (plan.chip > 0) {
+      const chipEl = this.ensureChip(plan.chip);
+      keep.add('__chip');
+      trackEl.appendChild(chipEl);
+    }
+
+    this.els.forEach((el, id) => {
+      if (!keep.has(id)) { el.remove(); this.els.delete(id); }
+    });
+  },
+
+  ensureTextEl() {
+    if (!this.textEl) {
+      this.textEl = document.createElement('div');
+      this.textEl.className = 'item text';
+      this.textEl.dataset.slot = 'text';
+    }
+    return this.textEl;
+  },
+
+  ensureIconEl(item) {
+    let el = this.els.get(item.id);
+    if (el) return el;
+
+    el = document.createElement('div');
+    el.className = 'item icon';
+    el.dataset.id = item.id;
+    el.style.width = Math.round(ITEM_H * (item.aspect || 1)) + 'px';
+
+    const ico = document.createElement('div');
+    ico.className = 'ico';
+    ico.style.width = '100%';
+    ico.style.background = `linear-gradient(160deg, ${item.c1}, ${item.c2})`;
+    ico.textContent = item.ch;
+    el.appendChild(ico);
+
+    this.els.set(item.id, el);
+    el.classList.add('new');
+    setTimeout(() => el.classList.remove('new'), 240);
+    return el;
+  },
+
+  /** 文字槽内容替换：旧字向上离场、新字从下升入（同一元素内两层） */
+  updateText(el, item) {
+    el.style.width = Math.ceil(measure(item.text)) + 3 + 'px';
+
+    const old = el.querySelector('.t:not(.t-out)');
+    if (!old) {
+      el.innerHTML = '';
+      const s = document.createElement('span');
+      s.className = 't';
+      s.textContent = item.text;
+      el.appendChild(s);
+      return;
+    }
+    if (old.textContent === item.text) return;
+
+    const nu = document.createElement('span');
+    nu.className = 't t-in';
+    nu.textContent = item.text;
+    el.appendChild(nu);
+
+    // 下一帧再触发布局变化，浏览器才会跑过渡
+    requestAnimationFrame(() => {
+      nu.classList.remove('t-in');
+      old.classList.add('t-out');
+    });
+    setTimeout(() => { if (old.isConnected) old.remove(); }, CONFIG.textDur + 80);
+  },
+
+  ensureChip(count) {
+    let el = this.els.get('__chip');
+    const txt = '…+' + count;
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'item chip';
+      this.els.set('__chip', el);
+      el.textContent = txt;
+    } else if (el.textContent !== txt) {
+      el.textContent = txt;
+    }
+    return el;
+  },
+
+  log(name, msg, cls) {
+    const t = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    const line = document.createElement('div');
+    line.innerHTML = `<span class="t">${t}</span> <span class="${cls || 'k'}">${name}</span> <span class="a">${esc(msg || '')}</span>`;
+    logEl.appendChild(line);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+};
+
+/* ---------------- 工具 ---------------- */
+
+function flatten(resources) {
+  const out = [];
+  const walk = r => {
+    if (r == null || r === '') return;
+    if (Array.isArray(r)) { r.forEach(walk); return; }
+    out.push(r);
+  };
+  resources.forEach(walk);
+  return out;
+}
+
+function toItem(r) {
+  if (typeof r === 'string') return { id: newId(), kind: 'text', text: r };
+  if (r && r.kind) return { id: newId(), ...r };
+  if (r && typeof r.text === 'string') return { id: newId(), kind: 'text', text: r.text };
+  const ic = ICON_POOL[(r && r.icon) || 0];
+  return { id: newId(), kind: 'icon', ...ic };
+}
+
+function widthOf(it) {
+  if (it.kind === 'text') return Math.ceil(measure(it.text)) + 3;
+  if (it.kind === 'icon') return Math.round(ITEM_H * (it.aspect || 1));
+  return 0;
+}
+
+function chipWidth(count) {
+  return Math.ceil(measure('…+' + Math.max(1, count)) * 0.9) + 8;
+}
+
+function esc(s) {
+  return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+</script>
+
+<script>
+/* ==========================================================================
+   样式与控件
+   ========================================================================== */
+function applyStyle() {
+  barEl.dataset.anchor = CONFIG.anchor;
+  toastsEl.dataset.anchor = CONFIG.anchor;
+  trackEl.dataset.align = CONFIG.align;
+
+  root.style.setProperty('--bar-a', CONFIG.opacity);
+  root.style.setProperty('--toast-a', CONFIG.opacity);
+  root.style.setProperty('--bar-accent', CONFIG.accent);
+  root.style.setProperty('--bar-w', CONFIG.initWidth + 'px');
+  root.style.setProperty('--bar-bm', CONFIG.bottomMargin + 'px');
+  root.style.setProperty('--t-enter-delay', CONFIG.enterDelay + 'ms');
+  root.style.setProperty('--t-enter-dur', CONFIG.enterDur + 'ms');
+  root.style.setProperty('--t-exit-dur', CONFIG.exitDur + 'ms');
+  root.style.setProperty('--t-text', CONFIG.textDur + 'ms');
+  root.style.setProperty('--t-icon', CONFIG.iconDur + 'ms');
+
+  const barH = barEl.offsetHeight || 0;
+  toastsEl.style.bottom = (InfoBar.visible && barH > 0
+    ? CONFIG.bottomMargin + barH + 4
+    : CONFIG.bottomMargin) + 'px';
+
+  renderCode();
+}
+
+function syncControls() {
+  setRange('opacity', Math.round(CONFIG.opacity * 100), CONFIG.opacity.toFixed(2));
+  setRange('width', CONFIG.initWidth, CONFIG.initWidth);
+  setRange('bm', CONFIG.bottomMargin, CONFIG.bottomMargin);
+  setRange('perItem', CONFIG.perItemMs, CONFIG.perItemMs);
+  setRange('delay', CONFIG.enterDelay, CONFIG.enterDelay);
+  setRange('enterdur', CONFIG.enterDur, CONFIG.enterDur);
+  setRange('exitdur', CONFIG.exitDur, CONFIG.exitDur);
+  setRange('textdur', CONFIG.textDur, CONFIG.textDur);
+  setRange('icondur', CONFIG.iconDur, CONFIG.iconDur);
+  document.getElementById('accent').value = CONFIG.accent;
+  document.getElementById('collapse').checked = CONFIG.collapse;
+
+  document.getElementById('anchorSeg').querySelectorAll('button')
+    .forEach(b => b.classList.toggle('on', b.dataset.v === CONFIG.anchor));
+  document.getElementById('alignSeg').querySelectorAll('button')
+    .forEach(b => b.classList.toggle('on', b.dataset.v === CONFIG.align));
+  document.querySelectorAll('.sw')
+    .forEach(x => x.classList.toggle('on', hexOf(x.style.background) === CONFIG.accent.toLowerCase()));
+}
+
+function setRange(id, raw, label) {
+  document.getElementById(id).value = raw;
+  document.getElementById(id + 'V').textContent = label;
+}
+
+function hexOf(rgb) {
+  const m = String(rgb).match(/\d+/g);
+  if (!m) return '';
+  return '#' + m.slice(0, 3).map(n => Number(n).toString(16).padStart(2, '0')).join('');
+}
+
+function bindRange(id, fn, fmt) {
+  const el = document.getElementById(id);
+  const out = document.getElementById(id + 'V');
+  el.addEventListener('input', () => {
+    const v = Number(el.value);
+    fn(v);
+    if (out) out.textContent = fmt ? fmt(v) : v;
+    applyStyle();
+  });
+}
+
+function bindSeg(id, key) {
+  const box = document.getElementById(id);
+  box.querySelectorAll('button').forEach(b => {
+    b.addEventListener('click', () => {
+      box.querySelectorAll('button').forEach(x => x.classList.remove('on'));
+      b.classList.add('on');
+      CONFIG[key] = b.dataset.v;
+      applyStyle();
+      InfoBar.rebuild(true);
+      InfoBar.log('init', `${key}=${b.dataset.v}`);
+    });
+  });
+}
+
+bindSeg('anchorSeg', 'anchor');
+bindSeg('alignSeg', 'align');
+
+bindRange('opacity', v => CONFIG.opacity = v / 100, v => (v / 100).toFixed(2));
+bindRange('width', v => CONFIG.initWidth = v);
+bindRange('bm', v => CONFIG.bottomMargin = v);
+bindRange('perItem', v => CONFIG.perItemMs = v);
+bindRange('delay', v => CONFIG.enterDelay = v);
+bindRange('enterdur', v => CONFIG.enterDur = v);
+bindRange('exitdur', v => CONFIG.exitDur = v);
+bindRange('textdur', v => CONFIG.textDur = v);
+bindRange('icondur', v => CONFIG.iconDur = v);
+
+document.getElementById('accent').addEventListener('input', e => {
+  CONFIG.accent = e.target.value;
+  document.querySelectorAll('.sw').forEach(s => s.classList.remove('on'));
+  applyStyle();
+});
+
+document.getElementById('collapse').addEventListener('change', e => {
+  InfoBar.setCollapse(e.target.checked);
+});
+
+document.getElementById('guide').addEventListener('change', e => {
+  document.body.classList.toggle('show-guide', e.target.checked);
+});
+
+/* 色带预设 */
+['#4da3ff', '#5ddc8a', '#ffcc4d', '#ff7a7a', '#c084fc', '#e2e8f0'].forEach((c, i) => {
+  const d = document.createElement('div');
+  d.className = 'sw' + (i === 0 ? ' on' : '');
+  d.style.background = c;
+  d.title = c;
+  d.addEventListener('click', () => {
+    CONFIG.accent = c;
+    document.getElementById('accent').value = c;
+    document.querySelectorAll('.sw').forEach(s => s.classList.remove('on'));
+    d.classList.add('on');
+    applyStyle();
+  });
+  document.getElementById('swatches').appendChild(d);
+});
+
+/* ---------------- 演示按钮 ---------------- */
+function num(id) { return Number(document.getElementById(id).value); }
+
+function demoShowText() {
+  InfoBar.show('已连接至 Hypixel', '延迟 32ms', 'TPS 20.0');
+}
+function demoShowMixed() {
+  InfoBar.show({ icon: 0 }, { icon: 2 }, '主手：钻石剑', { icon: 3 });
+}
+function demoChange() {
+  InfoBar.change(num('idx'), '延迟 41ms', '丢包 0.2%');
+}
+function demoInsert() {
+  InfoBar.insert(num('idx'), { icon: 4 }, '新事项');
+}
+function demoMany() {
+  const arr = [];
+  for (let i = 0; i < 12; i++) arr.push(i % 3 === 0 ? { icon: i % ICON_POOL.length } : '条目 ' + (i + 1));
+  InfoBar.show(arr);
+}
+
+/* ---------------- 等价 Java ---------------- */
+function renderCode() {
+  const a = CONFIG.anchor === 'left' ? 'BOTTOM_LEFT' : 'BOTTOM_RIGHT';
+  const al = CONFIG.align === 'left' ? 'LEFT' : 'RIGHT';
+  codeEl.innerHTML =
+`<span class="cm">// 元数据在 init 给定；宽度是「初始默认长度」</span>
+<span class="kw">InfoBar</span> bar = <span class="kw">InfoBar</span>.<span class="fn">init</span>(
+        Anchor.<span class="kw">${a}</span>,
+        <span class="st">${CONFIG.initWidth}</span>,        <span class="cm">// 初始宽度，可随内容变宽</span>
+        Align.<span class="kw">${al}</span>,
+        <span class="st">0x${CONFIG.accent.replace('#', '').toUpperCase()}</span>);  <span class="cm">// 色带</span>
+bar.<span class="fn">setCollapse</span>(<span class="kw">${CONFIG.collapse}</span>); <span class="cm">// 允许折叠 → 固定宽度 + …+N</span>
+
+bar.<span class="fn">show</span>(<span class="st">"已连接至 Hypixel"</span>, <span class="st">"延迟 32ms"</span>, <span class="st">"TPS 20.0"</span>);
+<span class="cm">// ↑ 多段逐条显示，每条 ${CONFIG.perItemMs}ms；文字槽只留一段</span>
+
+bar.<span class="fn">change</span>(<span class="st">1</span>, <span class="st">"延迟 41ms"</span>, <span class="st">"丢包 0.2%"</span>); <span class="cm">// 可传列表</span>
+bar.<span class="fn">insert</span>(<span class="st">0</span>, Item.of(<span class="st">"minecraft:diamond_sword"</span>));
+bar.<span class="fn">pop</span>(<span class="st">-1</span>);
+bar.<span class="fn">refresh</span>();
+bar.<span class="fn">delete</span>();   <span class="cm">// 整条向下沉出</span>
+
+<span class="cm">// 便捷入口（一次性，不需要持有对象）</span>
+<span class="kw">showInfo</span>(<span class="st">"存活 3 天"</span>, <span class="st">"在线 12 人"</span>);
+
+<span class="cm">// 动效常量</span>
+enterDelay=<span class="st">${CONFIG.enterDelay}</span>ms enterDur=<span class="st">${CONFIG.enterDur}</span>ms exitDur=<span class="st">${CONFIG.exitDur}</span>ms
+textDur=<span class="st">${CONFIG.textDur}</span>ms iconDur=<span class="st">${CONFIG.iconDur}</span>ms perItem=<span class="st">${CONFIG.perItemMs}</span>ms alpha=<span class="st">${CONFIG.opacity.toFixed(2)}</span>`;
+}
+</script>
+
+<script>
+/* ==========================================================================
+   临时通知栈（旧 Notifications，保留以便对比）
+   ========================================================================== */
+function toast(text) {
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.innerHTML = '<div class="toast-accent"></div><div class="toast-text"></div>';
+  el.querySelector('.toast-text').textContent = text;
+  toastsEl.appendChild(el);
+  requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('in')));
+
+  const live = [...toastsEl.children].filter(c => !c.classList.contains('out'));
+  if (live.length > 5) {
+    const oldest = live[0];
+    oldest.classList.add('out');
+    setTimeout(() => oldest.remove(), 260);
+  }
+  setTimeout(() => {
+    if (!el.isConnected) return;
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 260);
+  }, 4000 + CONFIG.enterDelay);
+  InfoBar.log('Notifications.show', `"${text}"`);
+}
+
+function demoToasts() {
+  ['已连接至 Hypixel', '延迟 32ms', 'TPS 20.0', '反作弊已校验', '资源包 2.4MB', '队伍已就绪']
+    .forEach((t, i) => setTimeout(() => toast(t), i * 180));
+}
+
+function clearToasts() {
+  [...toastsEl.children].forEach(c => {
+    c.classList.add('out');
+    setTimeout(() => c.remove(), 260);
+  });
+}
+
+/* 启动 */
+applyStyle();
+InfoBar.log('ready', 'v2 预览就绪');
+</script>
+
+</body>
+</html>
