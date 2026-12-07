@@ -53,8 +53,22 @@ public interface UiHost {
 	 * @param value 初始值，会被夹到 {@code [min, max]}
 	 * @param onChange 拖动时回调，参数是夹取后的整数值
 	 */
+	default int slider(int x, int y, int width, int height, String label, int value, int min, int max,
+			IntConsumer onChange) {
+		return this.slider(x, y, width, height, label, value, min, max, 1, onChange);
+	}
+
+	/**
+	 * 带步长的原版滑块：滑钮只能停在 {@code min + n * step} 上，拖动时被吸附到最近的档位，
+	 * 与原版滑条一样是「离散档位」而不是任意中间值。
+	 *
+	 * <p>{@code step = 1} 就是逐整数的老行为。宿主实现负责在拖动过程中把滑钮画在吸附后的
+	 * 位置上，否则会出现「值已经是 5，滑钮却停在 4.3 的位置」的错位。</p>
+	 *
+	 * @param step 档位间隔，{@code <= 0} 视为 1
+	 */
 	int slider(int x, int y, int width, int height, String label, int value, int min, int max,
-			IntConsumer onChange);
+			int step, IntConsumer onChange);
 
 	/** 外部改值（RESET、配置文件被改）时刷新滑块显示，不触发 {@code onChange}。 */
 	void sliderValue(int id, int value);

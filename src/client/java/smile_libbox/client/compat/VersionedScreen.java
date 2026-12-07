@@ -124,8 +124,8 @@ public final class VersionedScreen extends Screen implements UiHost {
 
 	@Override
 	public int slider(int x, int y, int w, int h, String label, int value, int min, int max,
-			IntConsumer onChange) {
-		Slider widget = new Slider(x, y, w, h, label, value, min, max, onChange);
+			int step, IntConsumer onChange) {
+		Slider widget = new Slider(x, y, w, h, label, value, min, max, step, onChange);
 		this.addRenderableWidget(widget);
 		int id = this.nextButtonId++;
 		this.widgets.put(id, widget);
@@ -588,22 +588,32 @@ public final class VersionedScreen extends Screen implements UiHost {
 	 *
 	 * <p>显示文字就是当前数值 —— 这和 masa 系把值画在滑条里是同一个位置，
 	 * 但用的是原版贴图与高亮状态。</p>
+	 *
+	 * <p><b>步长吸附：</b>原版滑条只认 0~1 的连续比例，所以「只能停在支持的值上」
+	 * 必须在这里把它掰回来 —— 拖动时 {@code applyValue()} 先把当前比例换算成整数、
+	 * 吸附到最近的 {@code min + n * step}，再把比例写回吸附后的位置。于是滑钮既不会
+	 * 停在两档之间，值也不会是中间值，和原版的离散滑条手感一致。</p>
 	 */
 	private static final class Slider extends AbstractSliderButton {
 
 		private final int min;
 		private final int max;
+		/** 档位间隔；{@code <= 1} 表示任意整数都可停。 */
+		private final int step;
 		private final IntConsumer onChange;
 		/** 外部设值时置位，避免把「刷新显示」当成一次用户拖动。 */
 		private boolean silent;
 
 		Slider(int x, int y, int width, int height, String label, int value, int min, int max,
-				IntConsumer onChange) {
+				int step, IntConsumer onChange) {
 			super(x, y, width, height, Component.literal(label == null ? "" : label),
 					ratio(value, min, max));
 			this.min = min;
-			this.max = max;
+			this.max = Math.max(min, max);
+			this.step = Math.max(1, step);
 			this.onChange = onChange;
+			// 初值不一定落在档位上（配置里手改过）：先掰到档位再显示
+			this.value = this.snappedRatio();
 			this.updateMessage();
 		}
 
@@ -611,14 +621,31 @@ public final class VersionedScreen extends Screen implements UiHost {
 			return max <= min ? 0.0 : (double) (value - min) / (double) (max - min);
 		}
 
+		/** 当前比例对应的整数，按步长吸附后再钳进 {@code [min, max]}。 */
 		int intValue() {
-			return this.min + (int) Math.round(this.value * (double) (this.max - this.min));
+			int raw = this.min + (int) Math.round(this.value * (double) (this.max - this.min));
+			if (this.step <= 1) {
+				return Math.max(this.min, Math.min(this.max, raw));
+			}
+			int snapped = this.min
+					+ (int) Math.round((double) (raw - this.min) / this.step) * this.step;
+			if (snapped > this.max) {
+				// 上界不一定正好是个档位（min=1, step=7, max=50 → 最后一个是 43）
+				snapped = this.min + (this.max - this.min) / this.step * this.step;
+			}
+			return Math.max(this.min, snapped);
+		}
+
+		/** 吸附后的整数折算回 0~1 比例，滑钮就画在档位上。 */
+		private double snappedRatio() {
+			return ratio(this.intValue(), this.min, this.max);
 		}
 
 		/** 外部改值：只刷新显示，不回调。 */
 		void setIntValue(int value) {
 			this.silent = true;
 			this.value = ratio(value, this.min, this.max);
+			this.value = this.snappedRatio();
 			this.silent = false;
 			this.updateMessage();
 		}
@@ -630,10 +657,14 @@ public final class VersionedScreen extends Screen implements UiHost {
 
 		@Override
 		protected void applyValue() {
+			// 先算出吸附后的值，再把比例掰回去：这一步决定了滑钮停在档位上，
+			// 而不是「值是 5、滑钮停在 4.3」。直接写字段不会再次触发 applyValue。
+			int snapped = this.intValue();
+			this.value = ratio(snapped, this.min, this.max);
 			if (this.silent || this.onChange == null) {
 				return;
 			}
-			this.onChange.accept(this.intValue());
+			this.onChange.accept(snapped);
 		}
 	}
 

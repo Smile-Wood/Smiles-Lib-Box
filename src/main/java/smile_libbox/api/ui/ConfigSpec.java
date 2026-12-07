@@ -151,12 +151,22 @@ public final class ConfigSpec {
 		/** 整数滑条。 */
 		public Page slider(String key, String label, String tooltip, int value, int min, int max,
 				int defaultValue, Consumer<Integer> save) {
+			return this.slider(key, label, tooltip, value, min, max, defaultValue, 1, save);
+		}
+
+		/**
+		 * 整数滑条，带步长。滑块只能停在 {@code min + n * step} 的位置上，
+		 * 值域里能表示的不同数值就是 {@code (max - min) / step + 1} 个。
+		 */
+		public Page slider(String key, String label, String tooltip, int value, int min, int max,
+				int defaultValue, int step, Consumer<Integer> save) {
 			Row row = new Row(Kind.SLIDER, label, tooltip);
 			row.key = key;
-			row.intValue = value;
 			row.min = min;
 			row.max = max;
-			row.intDefault = defaultValue;
+			row.intStep = Math.max(1, step);
+			row.intValue = row.snapToStep(value);
+			row.intDefault = row.snapToStep(defaultValue);
 			row.intSave = save;
 			this.rows.add(row);
 			return this;
@@ -170,7 +180,13 @@ public final class ConfigSpec {
 		 */
 		public Page number(String key, String label, String tooltip, int value, int min, int max,
 				int defaultValue, Consumer<Integer> save) {
-			this.slider(key, label, tooltip, value, min, max, defaultValue, save);
+			return this.number(key, label, tooltip, value, min, max, defaultValue, 1, save);
+		}
+
+		/** 只有输入框的整数行，带步长：输入框接受任意合法整数，但滑条（若有）按档位停。 */
+		public Page number(String key, String label, String tooltip, int value, int min, int max,
+				int defaultValue, int step, Consumer<Integer> save) {
+			this.slider(key, label, tooltip, value, min, max, defaultValue, step, save);
 			Row row = this.last();
 			if (row != null) {
 				row.boxOnly();
@@ -186,7 +202,13 @@ public final class ConfigSpec {
 		 */
 		public Page sliderOnly(String key, String label, String tooltip, int value, int min, int max,
 				int defaultValue, Consumer<Integer> save) {
-			this.slider(key, label, tooltip, value, min, max, defaultValue, save);
+			return this.sliderOnly(key, label, tooltip, value, min, max, defaultValue, 1, save);
+		}
+
+		/** 只有滑块的整数行，带步长：滑钮只停在档位上，连输入框都不给。 */
+		public Page sliderOnly(String key, String label, String tooltip, int value, int min, int max,
+				int defaultValue, int step, Consumer<Integer> save) {
+			this.slider(key, label, tooltip, value, min, max, defaultValue, step, save);
 			Row row = this.last();
 			if (row != null) {
 				row.sliderOnly();
@@ -507,6 +529,7 @@ public final class ConfigSpec {
 		public int intValue;
 		public int min;
 		public int max;
+		public int intStep = 1;
 		public int intDefault;
 		public Consumer<Integer> intSave;
 		/** 字符串行的当前值与默认值（{@link Kind#STRING}）。 */
@@ -626,6 +649,45 @@ public final class ConfigSpec {
 		/** 是否是「只要滑块」的数值行。 */
 		public boolean onlySlider() {
 			return this.kind == Kind.SLIDER && this.sliderOnly && !this.boxOnly;
+		}
+
+		/**
+		 * 设置滑块步长（只对 {@link Kind#SLIDER} 生效）。滑块只能停在
+		 * {@code min + n * step} 的位置上，值域里能表示的不同数值就是
+		 * {@code (max - min) / step + 1} 个。
+		 *
+		 * <p>缺省 {@code step = 1}，即任意整数都可停。传 {@code step <= 0} 视为 1。</p>
+		 *
+		 * <p>在行已经建好之后再调也安全：当前值与默认值会一起被吸附到合法档位上。</p>
+		 */
+		public Row step(int step) {
+			if (this.kind == Kind.SLIDER && step > 0) {
+				this.intStep = step;
+				this.intValue = this.snapToStep(this.intValue);
+				this.intDefault = this.snapToStep(this.intDefault);
+			}
+			return this;
+		}
+
+		/**
+		 * 把任意整数值对齐到最近的合法档位（{@code min + n * step}），并钳在
+		 * {@code [min, max]} 内。
+		 *
+		 * <p>注意 {@code max} 本身<b>不一定</b>是档位：{@code min=1, step=7, max=50}
+		 * 的最后一个合法值是 43，这时 49 会被吸到 43，而不是留在 49 这个「支持之外」的值上。</p>
+		 */
+		public int snapToStep(int value) {
+			int clamped = Math.max(this.min, Math.min(this.max, value));
+			if (this.intStep <= 1) {
+				return clamped;
+			}
+			int steps = (int) Math.round((double) (clamped - this.min) / this.intStep);
+			int result = this.min + steps * this.intStep;
+			if (result > this.max) {
+				// 越过上界：退到最后那个完整档位，别把非档位的 max 当成合法值
+				result = this.min + (this.max - this.min) / this.intStep * this.intStep;
+			}
+			return Math.max(this.min, result);
 		}
 
 		/** 循环按钮：当前按钮文字（已翻译），字典为空时给省略号。 */

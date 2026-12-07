@@ -3,7 +3,8 @@
 	"package": "smile_libbox.client.mixin",
 	"compatibilityLevel": "JAVA_17",
 	"client": [
-		"LibNotificationsMixin"
+		"LibNotificationsMixin",
+		"LibNotificationsScreenMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

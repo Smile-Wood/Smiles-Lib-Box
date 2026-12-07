@@ -184,7 +184,8 @@ public final class ConfigLayout {
 				int max = number(row, "max", 100);
 				int fallback = clamp(number(row, "default", min), min, max);
 				int current = values == null ? fallback : clamp(values.getInt(key, fallback), min, max);
-				page.slider(key, label, tooltip, current, min, max, fallback,
+				int step = number(row, "step", 1);
+				page.slider(key, label, tooltip, current, min, max, fallback, step,
 						values == null ? null : value -> values.setInt(key, value));
 				// 可选：数字输入框的合法性正则，缺省用 ConfigSpec.Row 的整数默认正则
 				applyRegex(page.last(), row);
@@ -192,7 +193,7 @@ public final class ConfigLayout {
 				if (bool(row, "boxOnly", false)) {
 					page.last().boxOnly();
 				} else if (bool(row, "sliderOnly", false)) {
-					// 可选：只要滑块，不画 T/≡ 与输入框
+					// 可选：只要滑块，不画 T/≡ 切换键与输入框
 					page.last().sliderOnly();
 				}
 				break;
@@ -203,7 +204,8 @@ public final class ConfigLayout {
 				int max = number(row, "max", 100);
 				int fallback = clamp(number(row, "default", min), min, max);
 				int current = values == null ? fallback : clamp(values.getInt(key, fallback), min, max);
-				page.number(key, label, tooltip, current, min, max, fallback,
+				int step = number(row, "step", 1);
+				page.number(key, label, tooltip, current, min, max, fallback, step,
 						values == null ? null : value -> values.setInt(key, value));
 				applyRegex(page.last(), row);
 				break;
@@ -213,7 +215,8 @@ public final class ConfigLayout {
 				int max = number(row, "max", 100);
 				int fallback = clamp(number(row, "default", min), min, max);
 				int current = values == null ? fallback : clamp(values.getInt(key, fallback), min, max);
-				page.sliderOnly(key, label, tooltip, current, min, max, fallback,
+				int step = number(row, "step", 1);
+				page.sliderOnly(key, label, tooltip, current, min, max, fallback, step,
 						values == null ? null : value -> values.setInt(key, value));
 				applyRegex(page.last(), row);
 				break;

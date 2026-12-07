@@ -42,10 +42,10 @@ public final class LibBoxMixinPlugin extends VersionedMixinPlugin {
 		if (!MATCHES_TARGET) {
 			return false;
 		}
-		// 通知层目前只适配了 1.20.1 的 GameRenderer#render 描述符；
-		// 其它版本禁用注入，使用方会自动退回 actionbar，而不是启动崩溃。
+		// 26.2 走「抽取渲染状态」那套，Gui 不再接收 GuiGraphics；
+		// HUD 那条路径整段被条件注释掉了，这里把空 mixin 一并禁掉。
 		if (mixinClassName.endsWith("LibNotificationsMixin")) {
-			return "1.20.1".equals(TARGET);
+			return !"26.2".equals(TARGET);
 		}
 		return true;
 	}

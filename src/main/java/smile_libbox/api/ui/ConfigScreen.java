@@ -68,11 +68,18 @@ public final class ConfigScreen implements UiScreen {
 	private static final int MIN_RIGHT_MARGIN = 8;
 	private static final int MAX_RIGHT_MARGIN = 40;
 
-	/** 列表右侧内缩与滚动条。 */
+	/**
+	 * 列表右侧内缩与滚动条。
+	 *
+	 * <p>宽度与观感对齐 Radio 的选台列表：<b>6px 细条</b>，轨道是淡白半透明
+	 * （{@code 0x33FFFFFF}）、滑块是纯白（{@code 0xFFFFFFFF}），不用原版按钮贴图 ——
+	 * 那颗按钮的九宫格在 6px 上会被压成一条，还会自带悬停高亮，和细长滚动条不搭。</p>
+	 */
 	private static final int LIST_RIGHT_INSET = 4;
-	private static final int SCROLLBAR_WIDTH = 8;
+	private static final int SCROLLBAR_WIDTH = 6;
 	private static final int RESET_TO_SCROLLBAR_GAP = 6;
-	private static final int MIN_THUMB_H = 16;
+	/** 滑块最小高度：太短就看不出「这是滑块」，也没法按住拖。 */
+	private static final int MIN_THUMB_H = 12;
 
 	/** 底部一行按钮。 */
 	private static final int BOTTOM_H = 20;
@@ -110,8 +117,6 @@ public final class ConfigScreen implements UiScreen {
 
 	private UiHost host;
 	private int pageIndex;
-	/** 列表向上卷起的「整行数」，不是像素。 */
-	private int scrollRow;
 
 	/** 本帧排版结果。 */
 	private int labelWidth;
@@ -140,10 +145,32 @@ public final class ConfigScreen implements UiScreen {
 	private final Map<Integer, Boolean> buttonEnabledCache = new HashMap<>();
 	private int doneId = -1;
 	private int resetAllId = -1;
-	private int scrollbarId = -1;
+
+	/**
+	 * 滚动位置（像素）。三个值协同工作，做法与 Radio 的选台列表一致：
+	 * <ul>
+	 *   <li>{@link #targetScroll} —— 目标位置，滚轮 / 翻页 / 拖滑块只改它；</li>
+	 *   <li>{@link #easedScroll} —— 每帧向目标缓动的当前位置，用 double 保留小数，
+	 *       否则触控板那种小增量会被 int 截断掉、永远走不动；</li>
+	 *   <li>{@link #scroll} —— 渲染时取整后的值，行与控件都按它定位。</li>
+	 * </ul>
+	 * 拖滑块时三者同步落位（{@link #dragging}），保证滑块与鼠标 1:1，不会「拖着拖着被缓动追尾」。
+	 */
+	private double targetScroll;
+	private double easedScroll;
+	private int scroll;
+	/** 上一帧的纳秒时间戳，用来把缓动按真实帧间隔归一（帧率无关）。 */
+	private long lastEaseNano;
+
 	private int scrollbarX;
 	private int thumbHeight;
+	private int thumbTop = -1;
 	private boolean dragging;
+	/** 按下时鼠标与滑块顶端的距离（屏幕绝对坐标），拖拽时保持这个偏移。 */
+	private double dragOffsetY;
+	/** 内容高度与可视高度，滚动条与翻页都要用。 */
+	private int scrollbarContent;
+	private int scrollbarView;
 
 	/** 当前处于数字输入模式的行；同时最多一个。 */
 	private Slot activeNumber;
@@ -219,15 +246,15 @@ public final class ConfigScreen implements UiScreen {
 		this.buttonEnabledCache.clear();
 		this.doneId = -1;
 		this.resetAllId = -1;
-		this.scrollbarId = -1;
 
 		this.measure();
 		this.createTabs();       // 页签折行会改 listTop，行高必须在它之后算
 		this.computeGrid();
 		this.createRows();
 		this.createFooters();
-		this.createScrollbar();
-		this.clampScroll();
+		// 改窗口大小会改可视高度：把当前滚动位置重新钳进新范围，别留在界外
+		this.targetScroll = this.clampScroll(this.targetScroll);
+		this.easedScroll = this.clampScroll(this.easedScroll);
 		this.layoutRows();
 		this.refreshAvailability();
 		this.restorePendingNumber();
@@ -396,7 +423,9 @@ public final class ConfigScreen implements UiScreen {
 		// 离开这一页：只要输入框的行先落地合法值，非法内容留在缓存里，切回来还能接着改
 		this.commitBoxRows();
 		this.pageIndex = index;
-		this.scrollRow = 0;
+		this.targetScroll = 0.0;
+		this.easedScroll = 0.0;
+		this.scroll = 0;
 		this.rebuild();
 	}
 
@@ -420,6 +449,8 @@ public final class ConfigScreen implements UiScreen {
 					break;
 				}
 				case SLIDER: {
+					// 初始值对齐到步长，确保滑条起始位置就在合法档位上
+					row.intValue = row.snapToStep(row.intValue);
 					if (row.onlyBox()) {
 						// 只要输入框：滑条与切换键都不建，控件列整条交给数字框。
 						// numberMode 常开 = 输入框一直可见（没有「切回滑条」这一步）。
@@ -435,12 +466,12 @@ public final class ConfigScreen implements UiScreen {
 						// 只要滑块：控件列整条给滑条，不建切换键与输入框。
 						slot.mainId = this.host.slider(controlX, 0, this.configWidth, WIDGET_H,
 								String.valueOf(row.intValue), row.intValue, row.min, row.max,
-								value -> this.slide(row, slot, value));
+								row.intStep, value -> this.slide(row, slot, value));
 						break;
 					}
 					slot.mainId = this.host.slider(controlX, 0, this.sliderWidth, WIDGET_H,
 							String.valueOf(row.intValue), row.intValue, row.min, row.max,
-							value -> this.slide(row, slot, value));
+							row.intStep, value -> this.slide(row, slot, value));
 					slot.switchId = this.host.button(controlX + this.sliderWidth + SWITCH_GAP, 0,
 							SWITCH_W, WIDGET_H, SWITCH_TO_NUMBER, () -> this.toggleNumber(slot));
 					slot.numberId = this.host.numberBox(controlX, 0, this.sliderWidth, WIDGET_H,
@@ -686,21 +717,6 @@ public final class ConfigScreen implements UiScreen {
 		}
 	}
 
-	/**
-	 * 滚动条做成「背景 + 前景」两层：背景是画布上的暗色轨道，前景是一颗真正的原版
-	 * 按钮（自带 widgets 贴图与悬停态），拖动它就能滚。这样不用碰各版本差异极大的
-	 * blitSprite 签名，也能拿到原版材质。
-	 */
-	private void createScrollbar() {
-		int view = this.viewHeight();
-		int rows = this.slots.size();
-		int ratio = rows <= 0 ? view : (int) ((long) view * this.visibleRows / rows);
-		this.thumbHeight = Math.max(MIN_THUMB_H, Math.min(view, ratio));
-		this.scrollbarId = this.host.button(this.scrollbarX, this.listTop,
-				SCROLLBAR_WIDTH, this.thumbHeight, "", () -> { });
-		this.host.widgetVisible(this.scrollbarId, false);
-	}
-
 	// ------------------------------------------------------------------ 数字输入框
 
 	private void toggleNumber(Slot slot) {
@@ -906,7 +922,7 @@ public final class ConfigScreen implements UiScreen {
 	}
 
 	private void slide(ConfigSpec.Row row, Slot slot, int value) {
-		int clamped = Math.max(row.min, Math.min(row.max, value));
+		int clamped = row.snapToStep(value);
 		if (clamped == row.intValue) {
 			return;
 		}
@@ -915,6 +931,10 @@ public final class ConfigScreen implements UiScreen {
 			row.intSave.accept(clamped);
 		}
 		this.refreshResetState(row, slot);
+		// 把滑条显示拉回到对齐后的档位，避免拖动时停在非步长位置
+		if (slot != null && slot.mainId >= 0) {
+			this.host.sliderValue(slot.mainId, clamped);
+		}
 	}
 
 	private void resetRow(ConfigSpec.Row row, Slot slot) {
@@ -992,6 +1012,10 @@ public final class ConfigScreen implements UiScreen {
 			return;
 		}
 
+		// 先缓动再排版：这一帧的行位置用的是缓动后的像素偏移
+		this.easeScroll();
+		this.layoutRows();
+
 		c.scissor(LIST_X, this.listTop, h.width() - LIST_RIGHT_INSET, this.listBottom);
 		for (Slot slot : this.slots) {
 			if (!slot.visible) {
@@ -1001,7 +1025,7 @@ public final class ConfigScreen implements UiScreen {
 		}
 		c.endScissor();
 
-		this.drawScrollbarTrack(c, h);
+		this.drawScrollbar(c);
 	}
 
 	private void drawLabel(UiCanvas c, Slot slot) {
@@ -1030,17 +1054,23 @@ public final class ConfigScreen implements UiScreen {
 		return Math.max(40, this.rightEdge - LIST_X);
 	}
 
-	/** 滚动条「背景」：暗色轨道 + 两侧 1px 亮边；「前景」是那颗原版按钮滑块。 */
-	private void drawScrollbarTrack(UiCanvas c, UiHost h) {
-		if (this.maxScrollRows() <= 0) {
+	/**
+	 * 自绘滚动条，样式对齐 Radio 的选台列表：6px 细条 + 半透明轨道 + 纯白滑块。
+	 *
+	 * <p>不再用原版按钮当滑块 —— 那颗按钮的九宫格贴图在 6px 宽度上会被压成一条，
+	 * 而且它自己会画悬停高亮，和「细长滚动条」的观感不搭。自绘也更省事：
+	 * 几何在 {@link #updateScrollbar()} 里算好，点击与拖拽直接读同一份结果，
+	 * 保证「看到的就是能点的」。</p>
+	 */
+	private void drawScrollbar(UiCanvas c) {
+		if (this.thumbHeight <= 0 || this.thumbTop < 0) {
 			return;
 		}
 		int x = this.scrollbarX;
-		c.fill(x, this.listTop, x + SCROLLBAR_WIDTH, this.listBottom, 0xFF0A0A0A);
-		c.fill(x + 1, this.listTop, x + SCROLLBAR_WIDTH - 1, this.listBottom, 0xA0202020);
-		c.fill(x, this.listTop, x + 1, this.listBottom, 0xFF3A3A3A);
-		c.fill(x + SCROLLBAR_WIDTH - 1, this.listTop, x + SCROLLBAR_WIDTH,
-				this.listBottom, 0xFF3A3A3A);
+		// 轨道：整条淡白半透明底（与 Radio 同一个色值）
+		c.fill(x, this.listTop, x + SCROLLBAR_WIDTH, this.listBottom, 0x33FFFFFF);
+		// 滑块：纯白；拖动时也是纯白，靠轨道对比就能看出位置
+		c.fill(x, this.thumbTop, x + SCROLLBAR_WIDTH, this.thumbTop + this.thumbHeight, 0xFFFFFFFF);
 	}
 
 	// ------------------------------------------------------------------ tooltip（全部交给原版）
@@ -1123,16 +1153,14 @@ public final class ConfigScreen implements UiScreen {
 			return;
 		}
 
-		// 条件 tooltip：当前值命中声明时显示 JSON 文本组件（整行范围都响应，不限于标签列）
-		if (hovered != null) {
+		// 条件 tooltip：悬停在**控件**（按钮 / 滑块 / 循环键）上时显示当前值对应的提示。
+		// 它是控件自己的提示，不跟标签的说明文字混在一起 —— 标签区显示的是「这一项是干什么的」，
+		// 控件区显示的是「当前这个值意味着什么」，两者各管一处，不会拼成一个长条。
+		if (hovered != null && this.overControl(mouseX, mouseY, hovered)) {
 			String componentJson = hovered.row.tooltipForCurrent();
 			if (componentJson != null) {
-				List<UiTooltip> tips = new ArrayList<>(2);
-				if (hovered.row.tooltip != null && !hovered.row.tooltip.isEmpty()) {
-					tips.add(UiTooltip.of(hovered.row.tooltip));
-				}
-				tips.add(UiTooltip.json(componentJson));
-				h.tooltipLines(mouseX, mouseY, tips);
+				h.tooltipLines(mouseX, mouseY,
+						List.of(UiTooltip.json(componentJson)));
 				return;
 			}
 		}
@@ -1140,7 +1168,7 @@ public final class ConfigScreen implements UiScreen {
 		if (hovered == null || hovered.row.tooltip == null || hovered.row.tooltip.isEmpty()) {
 			return;
 		}
-		// 只认标签列：控件自己已经有原版的手感，不该再被说明文字糊住
+		// 标签列：这一项的说明文字。控件自己已经有原版手感，不该再被说明糊住
 		if (mouseX < LIST_X || mouseX > LIST_X + this.labelWidth) {
 			return;
 		}
@@ -1151,11 +1179,20 @@ public final class ConfigScreen implements UiScreen {
 		return x >= left && x <= left + width && y >= top && y <= top + height;
 	}
 
-	/** 鼠标是否落在这一行的控件列上（滑块 / 输入框 / 切换键都在这条带子里）。 */
+	/**
+	 * 鼠标是否落在这一行真正可交互的控件上。
+	 *
+	 * <p>滑块行实际只占 {@code sliderWidth + 切换键}（比 {@code configWidth} 窄），
+	 * 用整条 {@code configWidth} 判断会让右侧空白也算「在控件上」。条件 tooltip 就是
+	 * 按这个判定决定要不要弹，所以必须给准。</p>
+	 */
 	private boolean overControl(double mouseX, double mouseY, Slot slot) {
 		int controlX = LIST_X + this.labelWidth + LABEL_GAP;
 		int widgetY = slot.y + (slot.height - WIDGET_H) / 2;
-		return inRect(mouseX, mouseY, controlX, widgetY, this.configWidth, WIDGET_H);
+		int width = slot.row.kind == ConfigSpec.Kind.SLIDER && !slot.boxOnly
+				? this.sliderWidth + (slot.switchId >= 0 ? SWITCH_GAP + SWITCH_W : 0)
+				: this.configWidth;
+		return inRect(mouseX, mouseY, controlX, widgetY, width, WIDGET_H);
 	}
 
 	/** 鼠标纵坐标命中的可见行。整行吸附滚动保证行与行不重叠，命中一个就返回。 */
@@ -1200,13 +1237,28 @@ public final class ConfigScreen implements UiScreen {
 		return this.listBottom - this.listTop;
 	}
 
-	private int maxScrollRows() {
-		return Math.max(0, this.slots.size() - this.visibleRows);
+	/** 列表内容总高度（所有行累加）。 */
+	private int contentHeight() {
+		int total = 0;
+		for (Slot slot : this.slots) {
+			total += slot.height;
+		}
+		return total;
 	}
 
-	/** 每一行的位置：{@code listTop + (行号 − 卷起行数) × 行高}。 */
+	/** 可滚动的最大像素偏移；{@code <= 0} 表示不需要滚动条。 */
+	private int maxScroll() {
+		return Math.max(0, this.contentHeight() - this.viewHeight());
+	}
+
+	/**
+	 * 每一行的位置：{@code listTop + 行号 × 行高 − 像素滚动量}。
+	 *
+	 * <p>滚动是<b>像素级</b>的（不是整行吸附），所以缓动过程中会出现半截行 —— 这正是
+	 * Radio 选台列表的手感：滚起来是连续的，停下来正好对齐到行边界。</p>
+	 */
 	private void layoutRows() {
-		int y = this.listTop - this.scrollRow * this.rowHeight;
+		int y = this.listTop - this.scroll;
 		for (Slot slot : this.slots) {
 			slot.y = y;
 			this.applySlot(slot);
@@ -1215,10 +1267,15 @@ public final class ConfigScreen implements UiScreen {
 		this.updateScrollbar();
 	}
 
-	/** 把行的绝对位置写进控件，并决定是否可见。滚动按整行吸附，所以不会剩半截行。 */
+	/**
+	 * 把行的绝对位置写进控件，并决定是否可见。
+	 *
+	 * <p>原版控件不受画布 scissor 约束，所以只要有一部分露出可视区就显示；完全在外面的
+	 * 才隐藏 —— 否则滚动过程中半截行会突然「跳」出来或者被裁掉一半后留下空洞。</p>
+	 */
 	private void applySlot(Slot slot) {
 		int bottom = slot.y + slot.height;
-		slot.visible = slot.y >= this.listTop && bottom <= this.listBottom && bottom > this.listTop;
+		slot.visible = bottom > this.listTop && slot.y < this.listBottom;
 
 		int controlX = LIST_X + this.labelWidth + LABEL_GAP;
 		int resetX = this.rightEdge - this.resetWidth;
@@ -1243,62 +1300,102 @@ public final class ConfigScreen implements UiScreen {
 		}
 	}
 
+	/** 滚动条几何：内容高、可视高、滑块高与位置。只在渲染前算一次，交互直接读结果。 */
 	private void updateScrollbar() {
-		if (this.scrollbarId < 0) {
+		int view = this.viewHeight();
+		int content = this.contentHeight();
+		this.scrollbarView = view;
+		this.scrollbarContent = content;
+		if (view <= 0 || content <= view) {
+			this.thumbHeight = 0;
+			this.thumbTop = -1;
 			return;
 		}
-		int max = this.maxScrollRows();
-		this.host.widgetVisible(this.scrollbarId, max > 0);
-		if (max <= 0) {
+		this.thumbHeight = Math.max(MIN_THUMB_H, view * view / content);
+		int travel = Math.max(0, view - this.thumbHeight);
+		if (travel <= 0) {
+			this.thumbTop = this.listTop;
 			return;
 		}
-		int travel = Math.max(0, this.viewHeight() - this.thumbHeight);
-		int top = this.listTop + (int) ((long) travel * this.scrollRow / max);
-		this.host.moveWidget(this.scrollbarId, this.scrollbarX, top);
+		double ratio = this.maxScroll() <= 0 ? 0.0 : this.easedScroll / this.maxScroll();
+		this.thumbTop = this.listTop + (int) Math.round(ratio * travel);
 	}
 
-	/** 把「卷起行数」钳进 {@code [0, 总行数 − 可见行数]}。只改数值，不碰控件。 */
-	private void clampScroll() {
-		this.scrollRow = Math.max(0, Math.min(this.scrollRow, this.maxScrollRows()));
+	/** 把像素滚动量钳进 {@code [0, maxScroll]}。只改数值，不碰控件。 */
+	private double clampScroll(double value) {
+		return Math.max(0.0, Math.min(value, this.maxScroll()));
+	}
+
+	/**
+	 * 每帧向目标缓动一步。
+	 *
+	 * <p>插值按<b>真实帧间隔</b>归一（{@code 1 - e^(-speed*dt)}），帧率无关：60 FPS 和
+	 * 144 FPS 收到同样的手感。不用 {@code partialTick} —— 那是游戏 tick 内的插值系数，
+	 * 与渲染帧间隔无关。dt 设上限防切后台回来后一步跳到底。</p>
+	 *
+	 * <p>拖滑块期间不缓动：滑块必须与鼠标 1:1。</p>
+	 */
+	private void easeScroll() {
+		long now = System.nanoTime();
+		double dt = this.lastEaseNano == 0L ? 0.0 : (now - this.lastEaseNano) / 1.0E9;
+		this.lastEaseNano = now;
+		double diff = this.targetScroll - this.easedScroll;
+		if (this.dragging || Math.abs(diff) < 0.5) {
+			this.easedScroll = this.targetScroll;
+		} else if (dt > 0.0) {
+			double alpha = 1.0 - Math.exp(-14.0 * Math.min(dt, 0.1));
+			// 小数累积：剩余 1px 也照样逼近，不会像 int 累加那样卡死在中途
+			this.easedScroll += diff * alpha;
+		}
+		this.easedScroll = this.clampScroll(this.easedScroll);
+		this.scroll = (int) Math.round(this.easedScroll);
 	}
 
 	@Override
 	public boolean scroll(double mouseX, double mouseY, double delta) {
-		if (this.maxScrollRows() <= 0) {
+		if (this.maxScroll() <= 0) {
 			return false;
 		}
 		if (mouseY < this.listTop || mouseY > this.listBottom) {
 			return false;
 		}
-		int before = this.scrollRow;
-		int step = (int) Math.round(delta * 2);
-		this.scrollRow = Math.max(0, Math.min(this.maxScrollRows(), this.scrollRow - step));
-		if (this.scrollRow != before) {
-			this.layoutRows();
-		}
+		// 滚轮一格 = 一行；delta 可能是小数（触控板），直接乘行高交给缓动，不取整
+		this.targetScroll = this.clampScroll(this.targetScroll - delta * this.rowHeight);
 		return true;
 	}
 
 	private boolean scrollbarHit(double mouseX, double mouseY) {
-		return mouseX >= this.scrollbarX - 2
+		return this.thumbHeight > 0
+				&& mouseX >= this.scrollbarX - 2
 				&& mouseX <= this.scrollbarX + SCROLLBAR_WIDTH + 2
 				&& mouseY >= this.listTop && mouseY <= this.listBottom;
 	}
 
-	/** 点轨道 / 拖滑块：把指针位置换算成卷起行数（始终是整数）。 */
-	private boolean scrollFromPointer(double mouseY) {
-		int max = this.maxScrollRows();
-		if (max <= 0) {
-			return false;
+	/** 点轨道空白：向鼠标方向翻一屏（有动画）。 */
+	private void pageScrollToward(double mouseY) {
+		if (this.thumbHeight <= 0) {
+			return;
 		}
-		int travel = Math.max(1, this.viewHeight() - this.thumbHeight);
-		double ratio = (mouseY - this.listTop - this.thumbHeight / 2.0) / travel;
-		int row = Math.max(0, Math.min(max, (int) Math.round(ratio * max)));
-		if (row != this.scrollRow) {
-			this.scrollRow = row;
-			this.layoutRows();
+		double thumbCenter = this.thumbTop + this.thumbHeight / 2.0;
+		double next = mouseY < thumbCenter
+				? this.targetScroll - this.viewHeight()
+				: this.targetScroll + this.viewHeight();
+		this.targetScroll = this.clampScroll(next);
+	}
+
+	/** 拖滑块：保持按下时的偏移量，滑块与鼠标 1:1 同步。 */
+	private void dragScrollTo(double mouseY) {
+		int travel = Math.max(0, this.viewHeight() - this.thumbHeight);
+		if (travel <= 0) {
+			return;
 		}
-		return true;
+		double thumbTop = Math.max(0.0, Math.min(travel, mouseY - this.dragOffsetY - this.listTop));
+		double ratio = thumbTop / travel;
+		this.targetScroll = ratio * this.maxScroll();
+		// 拖拽期间不做缓动：三个值同步落位
+		this.easedScroll = this.targetScroll;
+		this.scroll = (int) Math.round(this.targetScroll);
+		this.layoutRows();
 	}
 
 	// ------------------------------------------------------------------ 其余接口
@@ -1322,8 +1419,15 @@ public final class ConfigScreen implements UiScreen {
 	public boolean click(double mouseX, double mouseY, int button) {
 		// 点别处不再提交 / 变回滑条：数字输入模式只在回车、切换按钮、Esc 时结束。
 		if (this.scrollbarHit(mouseX, mouseY)) {
-			this.dragging = true;
-			return this.scrollFromPointer(mouseY);
+			// 点在滑块上：记下按下点与滑块顶端的偏移，进入 1:1 拖拽（不跳变）
+			if (mouseY >= this.thumbTop && mouseY < this.thumbTop + this.thumbHeight) {
+				this.dragging = true;
+				this.dragOffsetY = mouseY - this.thumbTop;
+				return true;
+			}
+			// 点在轨道空白：向鼠标方向翻一屏，带缓动
+			this.pageScrollToward(mouseY);
+			return true;
 		}
 		// 右键：原版 Button 只吃左键，因此循环按钮的「向前翻」在这里按行命中处理
 		if (button == 1) {
@@ -1339,17 +1443,19 @@ public final class ConfigScreen implements UiScreen {
 
 	@Override
 	public boolean drag(double mouseX, double mouseY, int button) {
-		if (!this.dragging && !this.scrollbarHit(mouseX, mouseY)) {
+		if (!this.dragging) {
 			return false;
 		}
-		this.dragging = true;
-		return this.scrollFromPointer(mouseY);
+		this.dragScrollTo(mouseY);
+		return true;
 	}
 
 	@Override
 	public boolean release(double mouseX, double mouseY, int button) {
 		boolean was = this.dragging;
 		this.dragging = false;
+		// 松手后让缓动把「拖到的位置」吸回整数像素，避免停在小数上抖
+		this.targetScroll = this.clampScroll(this.targetScroll);
 		return was;
 	}
 

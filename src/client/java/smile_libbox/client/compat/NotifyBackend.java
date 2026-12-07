@@ -34,9 +34,8 @@ public final class NotifyBackend implements Notifications.Backend {
 	private static final long DWELL_MS = 4000L;
 	private static final long ENTER_MS = 220L;
 	private static final long EXIT_MS = 300L;
-	/** 平时最多 5 条；打开 GUI（Screen）时降为 1 条。 */
+	/** 同时最多 5 条。界面开着时也是 5 条 —— 主菜单里同样该能叠几条。 */
 	private static final int MAX_ROWS = 5;
-	private static final int MAX_ROWS_WITH_GUI = 1;
 	private static final float SLOT_TAU_MS = 45.0F;
 
 	private static final List<Entry> ENTRIES = new ArrayList<>();
@@ -107,7 +106,7 @@ public final class NotifyBackend implements Notifications.Backend {
 		}
 
 		resolveReflection(graphics);
-		if (fill == null || drawString == null || flush == null) {
+		if (fill == null || drawString == null) {
 			return;
 		}
 		Object font = Minecraft.getInstance().font;
@@ -131,7 +130,7 @@ public final class NotifyBackend implements Notifications.Backend {
 				fill.invoke(graphics, layout.x - 2, layout.top - 2,
 						layout.x + layout.width + 2, layout.top + LINE_HEIGHT, BG_COLOR);
 			}
-			flush.invoke(graphics);
+			batch(graphics);
 
 			// 第二批：全部文字，后提交即覆盖背景；新的压在旧的上面。
 			for (Layout layout : layouts) {
@@ -139,7 +138,7 @@ public final class NotifyBackend implements Notifications.Backend {
 				drawString.invoke(graphics, font, layout.text, layout.x, layout.top,
 						TEXT_COLOR, false);
 			}
-			flush.invoke(graphics);
+			batch(graphics);
 			shade(1.0F);
 		} catch (Throwable t) {
 			// 通知不是关键功能：跳过这一帧，但首次异常写日志，避免静默吞掉难排查。
@@ -166,9 +165,14 @@ public final class NotifyBackend implements Notifications.Backend {
 		return new Layout(entry.text, x, Math.round(y), width, alpha);
 	}
 
-	/** 超出的立刻退场（滑出去）；打开 GUI 时只允许 1 条，避免遮住界面文字。 */
+	/**
+	 * 超出的立刻退场（滑出去）。
+	 *
+	 * <p>数量限制只跟「有没有在游戏里」有关，跟有没有开界面无关 —— 主菜单里也该能
+	 * 正常叠几条通知，而不是一开界面就只剩一条。</p>
+	 */
 	private static void dropOverflow(long now) {
-		int limit = hasScreen() ? MAX_ROWS_WITH_GUI : MAX_ROWS;
+		int limit = MAX_ROWS;
 		for (int i = limit; i < ENTRIES.size(); i++) {
 			Entry e = ENTRIES.get(i);
 			if (e.exitAt == 0L) {
@@ -178,25 +182,21 @@ public final class NotifyBackend implements Notifications.Backend {
 	}
 
 	/**
-	 * 当前是否开着 GUI 界面。
+	 * 把这一批顶点提交掉，保证后面的内容压在它之上。
 	 *
-	 * <p>1.x 直接读 {@code Minecraft.screen}；26.2 把当前界面挪进了 {@code Gui}，
-	 * 得问 {@code gui.screen()}。这里用一次异常兜底，拿不到就当没开界面。</p>
+	 * <p>1.20.1 ~ 1.21.5 的 {@code GuiGraphics} 有 {@code flush()}；1.21.8 起改成
+	 * 「提交渲染状态、由渲染器统一画」，没有这个方法 —— 那种情况下批次顺序本来就由
+	 * 提交顺序决定，不需要（也无法）手动 flush，所以这里找不到方法就直接跳过。</p>
 	 */
-	private static boolean hasScreen() {
-		Minecraft client = Minecraft.getInstance();
-		if (client == null) {
-			return false;
+	private static void batch(Object graphics) {
+		if (flush == null) {
+			return;
 		}
-		//? if >=26.2 {
-		/*try {
-			return client.gui != null && client.gui.screen() != null;
+		try {
+			flush.invoke(graphics);
 		} catch (Throwable ignored) {
-			return false;
+			// 提交失败也不影响后续帧：通知是锦上添花
 		}
-		*///?} else {
-		return client.screen != null;
-		//?}
 	}
 
 	/** RenderSystem.setShaderColor(1,1,1,alpha)：找不到就把颜色当无操作。 */
@@ -223,8 +223,13 @@ public final class NotifyBackend implements Notifications.Backend {
 		fill = find(type, "fill", void.class, int.class, int.class, int.class, int.class, int.class);
 		// drawString(Font, Component, int, int, int, boolean)：第二参在 1.20.1 是
 		// Component，其它版本可能是 FormattedText，用「接受 Component 的超类型」匹配。
+		// 26.2 把 drawString 改名成 text（GuiGraphicsExtractor），所以两个名字都试。
 		drawString = findAcceptingComponent(type, "drawString", int.class,
 				new Class<?>[] { null, Component.class, int.class, int.class, int.class, boolean.class });
+		if (drawString == null) {
+			drawString = findAcceptingComponent(type, "text", int.class,
+					new Class<?>[] { null, Component.class, int.class, int.class, int.class, boolean.class });
+		}
 		flush = find(type, "flush", void.class);
 		Class<?> font = Minecraft.getInstance().font.getClass();
 		// width(FormattedText)I / width(Component)I 都接受 Component，不能用
