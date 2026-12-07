@@ -168,14 +168,35 @@ public final class NotifyBackend implements Notifications.Backend {
 
 	/** 超出的立刻退场（滑出去）；打开 GUI 时只允许 1 条，避免遮住界面文字。 */
 	private static void dropOverflow(long now) {
-		Minecraft client = Minecraft.getInstance();
-		int limit = client != null && client.screen != null ? MAX_ROWS_WITH_GUI : MAX_ROWS;
+		int limit = hasScreen() ? MAX_ROWS_WITH_GUI : MAX_ROWS;
 		for (int i = limit; i < ENTRIES.size(); i++) {
 			Entry e = ENTRIES.get(i);
 			if (e.exitAt == 0L) {
 				e.exitAt = now;
 			}
 		}
+	}
+
+	/**
+	 * 当前是否开着 GUI 界面。
+	 *
+	 * <p>1.x 直接读 {@code Minecraft.screen}；26.2 把当前界面挪进了 {@code Gui}，
+	 * 得问 {@code gui.screen()}。这里用一次异常兜底，拿不到就当没开界面。</p>
+	 */
+	private static boolean hasScreen() {
+		Minecraft client = Minecraft.getInstance();
+		if (client == null) {
+			return false;
+		}
+		//? if >=26.2 {
+		/*try {
+			return client.gui != null && client.gui.screen() != null;
+		} catch (Throwable ignored) {
+			return false;
+		}
+		*///?} else {
+		return client.screen != null;
+		//?}
 	}
 
 	/** RenderSystem.setShaderColor(1,1,1,alpha)：找不到就把颜色当无操作。 */

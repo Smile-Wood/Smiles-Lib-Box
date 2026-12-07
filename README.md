@@ -2,21 +2,22 @@
 
 [中文文档](README.zh-CN.md)
 
-A cross-version Fabric prerequisite library for Minecraft 1.20.1–26.2. It turns "which version / which capability" into one fixed API, and compiles version-bound Minecraft interfaces (screens, input, narrator, contextual bar) into per-version adapter layers.
+A cross-version Fabric prerequisite library for Minecraft 1.20.1–26.2. It turns "which version / which capability" into one fixed API, and compiles version-bound Minecraft interfaces (config screens, input, narrator, notifications) into per-version adapter layers.
 
 Generated from the official Fabric CLI (`fabric init`). There is deliberately **no universal jar**: adapters are compiled against their own MC version with matching refmaps, and `depends.minecraft` is `~<version>`, so a mismatch is rejected by the Loader. Everything under `smile_libbox.api` is pure Java (zero `net.minecraft` references), which is why a dependent mod can ship a single jar.
 
 ## Artifacts and installation
 
-- `smile_libbox-1.0.27+<version>.jar` — 1.20.1, 1.20.4, 1.20.6, 1.21.1, 1.21.4, 1.21.5, 1.21.8, 1.21.11 (Stonecutter/Loom)
-- `smile_libbox-1.0.27+26.2.jar` — official-name build, no intermediary / refmap
+- `smile_libbox-1.0.28+<version>.jar` — 1.20.1, 1.20.4, 1.20.6, 1.21.1, 1.21.4, 1.21.5, 1.21.8, 1.21.11, 26.2 (Stonecutter/Loom)
+
+The 26.2 jar is built by the same Stonecutter node as the rest: 26.x ships an **unobfuscated** client, so Fabric uses the non-remapping Loom plugin and there is no intermediary / refmap. Version differences inside the shared source are handled with Stonecutter conditional comments (`//? if >=26.2 { ... //? }`).
 
 Put **the jar matching the game version** into `mods/` and declare `"depends": { "smile_libbox": "*" }` in `fabric.mod.json`.
 
 ## Features
 
 - **Version and capability checks** — `GameVersion`, `MinecraftVersions`, `Compat`, `Conditional` expressions; values come from the client jar's `version.json` (JDK only), with the pre/post-1.21.9 `pack_version` shapes normalised to major + minor.
-- **Pure-Java facades** — `api.ui` (screens, config pages, key refs), `api.world` (player state, entity snapshots, outbound packet rules), `api.event`, `api.link`, `api.debug`.
+- **Pure-Java facades** — `api.ui` (config pages, screens, key refs, game access) and `api.notify` (notification stack). The world / event / debug / link facades were removed in 1.0.28; anything that needs a version-bound injection point now lives in the consuming mod.
 - **Mixin gating** — `VersionedMixinPlugin` and `SoftTargetMixinPlugin` reject mismatched mixin classes before parsing.
 - **Single-jar consumers** — MC types live only in the library's per-generation adapters; a consumer's constant pool has zero `net/minecraft` references.
 
@@ -48,16 +49,12 @@ Across namespace generations (1.20.1–1.21.11 intermediary vs. 26.2 official na
 | `Conditional` | Expressions, lazy loading, `when` / `run` / `choose` / `instantiate` |
 | `ModPresence` | Whether a mod is loaded / a class exists (without initialising it) |
 | `VersionedMixinPlugin` / `SoftTargetMixinPlugin` | Mixin gating bases: version expression + mod id + marker classes, no refmap |
-| `link.ModLinks` | Third-party bus: `onOverride` / `onSignal` / `dispatch` / `emit` / `active` |
-| `event.ChatDraftEvents` | Chat draft capture / restore bus |
 | `ui.Ui` | Pure-Java game facade; `whenReady` / `onTick` / `onStarted` / `onJoin` / `serverAddress` / `sendCommand` / `hasCommand` / `openLink` / `onlinePlayers` |
 | `ui.UiScreen` / `UiHost` / `UiCanvas` / `KeyRef` | Pure-Java screen / host / drawing / key contracts |
 | `ui.ConfigSpec` / `ConfigScreen` | Config pages as pure data, rendered with vanilla widgets by the library |
 | `ui.ConfigLayout` / `ConfigValues` | JSON route to the same `ConfigSpec` |
 | `ui.UiHost#tooltip` / `#tooltipLines` | Vanilla tooltips, optionally coloured per line |
-| `world.World` / `EntityView` | Player state, entity snapshots, `groundDistance`, `equipChestArmor`, `maceToHotbar` |
-| `world.Packets#addRule` | Cancel outbound container clicks before they are sent |
-| `debug.Debug#call` | Explicit one-shot actions for AI / test tooling |
+| `notify.Notifications` | Notification stack: `show` / `render` / `clear` |
 
 ## Config screen rows
 
@@ -95,12 +92,11 @@ The page has two identical tabs, `test1` and `test2`. Rows appear in the declara
 ## Build
 
 ```bash
-./gradlew build publishToMavenLocal     # eight intermediary version nodes
-python tools/build_named26.py           # 26.2 official-name jar
+./gradlew build publishToMavenLocal     # every version node
 python tools/selftest-number/run_selftest.py   # pure-Java numeric validation regression
 ```
 
-The first command writes `versions/<version>/build/libs/smile_libbox-1.0.27+<version>.jar`. The 26.2 script cannot use Loom (no intermediary / refmap), so it compiles `named26/src` directly against the 26.2 client jar with JDK 26's `javac --release 25`; `MC_HOME` / `JAVAC` / `MC_VERSION` override the paths. Note that `//? if ...` branches are only comments there — the script rejects them before compiling.
+The first command writes `versions/<version>/build/libs/smile_libbox-1.0.28+<version>.jar` for all nine supported versions. The 26.2 node uses the non-remapping Loom plugin (`loom-back-compat`): 26.x ships an unobfuscated client with no official mappings, so `mappings loom.officialMojangMappings()` is a no-op there and the jar needs no refmap.
 
 ## License
 

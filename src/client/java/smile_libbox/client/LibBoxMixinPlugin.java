@@ -1,6 +1,5 @@
 package smile_libbox.client;
 
-import smile_libbox.api.Compat;
 import smile_libbox.api.MinecraftVersions;
 import smile_libbox.api.VersionedMixinPlugin;
 
@@ -42,10 +41,6 @@ public final class LibBoxMixinPlugin extends VersionedMixinPlugin {
 	protected boolean accepts(String targetClassName, String mixinClassName) {
 		if (!MATCHES_TARGET) {
 			return false;
-		}
-		// 低版本没有 nextContextualInfoState，这个类编译出来是空的，跳过更干净
-		if (mixinClassName.endsWith("LibContextualBarMixin")) {
-			return Compat.eventBasedInput();
 		}
 		// 通知层目前只适配了 1.20.1 的 GameRenderer#render 描述符；
 		// 其它版本禁用注入，使用方会自动退回 actionbar，而不是启动崩溃。

@@ -2,21 +2,22 @@
 
 [English](README.md)
 
-跨版本 Fabric 前置库（Minecraft 1.20.1 ~ 26.2）。把「当前是什么版本、有哪些能力」收敛成一套固定接口，并把版本间变化的 Minecraft 接口（界面、输入、讲述人、上下文条）按版本编译成适配层。
+跨版本 Fabric 前置库（Minecraft 1.20.1 ~ 26.2）。把「当前是什么版本、有哪些能力」收敛成一套固定接口，并把版本间变化的 Minecraft 接口（配置界面、输入、讲述人、弹出消息）按版本编译成适配层。
 
 框架由官方 Fabric CLI（`fabric init`）生成。**故意不提供万能包**：适配层按版本编译、refmap 由该版本的 MC jar 生成，`depends.minecraft` 是 `~<版本>`，装错会被 Loader 直接拒绝。`smile_libbox.api` 下零 `net.minecraft` 引用，所以使用方可以只出一个 jar。
 
 ## 产物与安装
 
-- `smile_libbox-1.0.27+<版本>.jar` —— 1.20.1、1.20.4、1.20.6、1.21.1、1.21.4、1.21.5、1.21.8、1.21.11（Stonecutter/Loom）
-- `smile_libbox-1.0.27+26.2.jar` —— 官方名编译，无 intermediary / refmap
+- `smile_libbox-1.0.28+<版本>.jar` —— 1.20.1、1.20.4、1.20.6、1.21.1、1.21.4、1.21.5、1.21.8、1.21.11、26.2（Stonecutter/Loom）
+
+26.2 的 jar 与其它版本走同一个 Stonecutter 节点：26.x 的客户端**未混淆**，Fabric 改用非重映射 Loom 插件，因此没有 intermediary / refmap。同一份源码里的版本差异用 Stonecutter 条件注释（`//? if >=26.2 { ... //? }`）处理。
 
 把**与游戏版本匹配的那个 jar** 放进 `mods/`，并在 `fabric.mod.json` 里声明 `"depends": { "smile_libbox": "*" }`。
 
 ## 功能
 
 - **版本 / 能力判断** —— `GameVersion`、`MinecraftVersions`、`Compat`、`Conditional` 表达式；数值来自客户端 jar 的 `version.json`（纯 JDK 读取），1.21.9 前后两套 `pack_version` 结构统一成主版本 + 次版本。
-- **纯 Java 门面** —— `api.ui`（界面、配置页、键位）、`api.world`（玩家状态、实体快照、出站包规则）、`api.event`、`api.link`、`api.debug`。
+- **纯 Java 门面** —— `api.ui`（配置页、界面、键位、游戏访问）与 `api.notify`（弹出消息栈）。world / event / debug / link 四个门面已在 1.0.28 删除；需要版本绑定的注入点时，由使用方自己的模组承担。
 - **Mixin 门控** —— `VersionedMixinPlugin` / `SoftTargetMixinPlugin` 在解析前剔除不匹配的 mixin 类。
 - **使用方单 jar** —— MC 类型只存在于库按代编译的适配层，使用方常量池零 `net/minecraft` 引用。
 
@@ -48,16 +49,12 @@
 | `Conditional` | 表达式、延迟加载、`when` / `run` / `choose` / `instantiate` |
 | `ModPresence` | 模组是否加载、类是否存在（不初始化） |
 | `VersionedMixinPlugin` / `SoftTargetMixinPlugin` | Mixin 门控基类：版本表达式 + mod id + 标记类，无 refmap |
-| `link.ModLinks` | 第三方联动总线：`onOverride` / `onSignal` / `dispatch` / `emit` / `active` |
-| `event.ChatDraftEvents` | 聊天草稿捕获 / 回填总线 |
 | `ui.Ui` | 纯 Java 游戏门面；`whenReady` / `onTick` / `onStarted` / `onJoin` / `serverAddress` / `sendCommand` / `hasCommand` / `openLink` / `onlinePlayers` |
 | `ui.UiScreen` / `UiHost` / `UiCanvas` / `KeyRef` | 纯 Java 的界面 / 宿主 / 绘图 / 键位契约 |
 | `ui.ConfigSpec` / `ConfigScreen` | 配置页以纯数据描述，由库用原版 widget 渲染 |
 | `ui.ConfigLayout` / `ConfigValues` | JSON 路线，得到同一个 `ConfigSpec` |
 | `ui.UiHost#tooltip` / `#tooltipLines` | 原版 tooltip，可逐行上色 |
-| `world.World` / `EntityView` | 玩家状态、实体快照、`groundDistance`、`equipChestArmor`、`maceToHotbar` |
-| `world.Packets#addRule` | 在出站容器操作发包前拦截 |
-| `debug.Debug#call` | 显式调用的一次性动作，供 AI / 测试工具使用 |
+| `notify.Notifications` | 弹出消息栈：`show` / `render` / `clear` |
 
 ## 配置行类型
 
@@ -96,11 +93,10 @@ tooltip 内容是**原样的 MC 文本组件 JSON 字符串**，由按版本编�
 
 ```bash
 ./gradlew build publishToMavenLocal     # 8 个 intermediary 版本节点
-python tools/build_named26.py           # 26.2 官方名 jar
 python tools/selftest-number/run_selftest.py   # 数字输入校验的纯 Java 回归
 ```
 
-第一条产物在 `versions/<版本>/build/libs/smile_libbox-1.0.27+<版本>.jar`。26.2 不能用 Loom（无 intermediary / refmap），脚本用 JDK 26 的 `javac --release 25` 直接对 26.2 客户端 jar 编译 `named26/src`；`MC_HOME` / `JAVAC` / `MC_VERSION` 可覆盖路径。注意 `//? if ...` 在那里只是注释——脚本会在编译前拦截。
+第一条产物在 `versions/<版本>/build/libs/smile_libbox-1.0.28+<版本>.jar`，覆盖全部九个支持版本。26.2 节点用非重映射 Loom 插件（`loom-back-compat`）：26.x 的客户端未混淆且官方不发布 mappings，所以那里的 `mappings loom.officialMojangMappings()` 是空操作，产物也不需要 refmap。
 
 ## License
 

@@ -3,7 +3,9 @@ package smile_libbox.client.compat;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+//? if <26.2 {
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+//?}
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -13,7 +15,9 @@ import net.minecraft.client.gui.Gui;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.network.chat.Component;
+//? if <26.2 {
 import net.minecraft.util.FormattedCharSequence;
+//?}
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import smile_libbox.api.ui.ConfigScreen;
@@ -40,6 +44,10 @@ public final class UiBackend implements Ui.Backend {
 	private static final Logger LOGGER = LoggerFactory.getLogger("smile_libbox/UiBackend");
 
 	private final Map<String, Function<Object, Object>> configFactories = new HashMap<>();
+	//? if >=26.2 {
+	/*// 26.2 用 gui.screen() 取当前界面；这里兜底记下 Ui.open 设过的值。
+	private Object currentScreen;
+	*///?}
 	private Object[] contextualCache;
 	private boolean contextualResolved;
 	private String lastServerAddress = "";
@@ -58,16 +66,46 @@ public final class UiBackend implements Ui.Backend {
 	}
 
 	@Override
+	//? if >=26.2 {
+	/*public void open(Object handle) {
+		if (handle == null) {
+			this.currentScreen = null;
+			Minecraft.getInstance().setScreenAndShow(null);
+			return;
+		}
+		if (handle instanceof Screen) {
+			this.currentScreen = handle;
+			Minecraft.getInstance().setScreenAndShow((Screen) handle);
+		}
+	}
+	*///?} else {
 	public void open(Object handle) {
 		if (handle instanceof Screen) {
 			Minecraft.getInstance().setScreen((Screen) handle);
 		}
 	}
+	//?}
 
 	@Override
+	//? if >=26.2 {
+	/*public Object currentScreen() {
+		// 26.2 把当前界面交给 Gui 管理（Minecraft.setScreenAndShow → gui.setScreen），
+		// 原版自己打开的界面也要能被退出按键 / 返回按钮看到，不能只记 Ui.open 设过的值。
+		try {
+			Minecraft client = Minecraft.getInstance();
+			if (client != null && client.gui != null) {
+				return client.gui.screen();
+			}
+		} catch (Throwable ignored) {
+			// 取不到就退回自己记的值
+		}
+		return this.currentScreen;
+	}
+	*///?} else {
 	public Object currentScreen() {
 		return Minecraft.getInstance().screen;
 	}
+	//?}
 
 	@Override
 	public void closeScreen(Object handle) {
@@ -94,9 +132,17 @@ public final class UiBackend implements Ui.Backend {
 	// ---------------------------------------------------------------- 键位
 
 	@Override
+	//? if >=26.2 {
+	/*public Object key(String namespace, String translationKey, int code) {
+		// 26.2 起 KeyMapping 在构造时自行注册到全局表，不再需要 KeyBindingHelper
+		return new KeyMapping(translationKey, InputConstants.Type.KEYSYM, code,
+				KeyMapping.Category.MISC);
+	}
+	*///?} else {
 	public Object key(String namespace, String translationKey, int code) {
 		return KeyBindingHelper.registerKeyBinding(McCalls.keyMapping(namespace, translationKey, code));
 	}
+	//?}
 
 	@Override
 	public boolean consumeClick(Object handle) {
@@ -461,6 +507,31 @@ public final class UiBackend implements Ui.Backend {
 	}
 
 	@Override
+	//? if >=26.2 {
+	/*public List<String> wrap(String value, int maxWidth) {
+		Font font = Minecraft.getInstance().font;
+		List<String> lines = new ArrayList<>();
+		if (maxWidth <= 0) {
+			lines.add(value);
+			return lines;
+		}
+		StringBuilder current = new StringBuilder();
+		for (int i = 0; i < value.length(); ) {
+			int codePoint = value.codePointAt(i);
+			String ch = new String(Character.toChars(codePoint));
+			if (current.length() > 0 && font.width(current + ch) > maxWidth) {
+				lines.add(current.toString());
+				current.setLength(0);
+			}
+			current.append(ch);
+			i += Character.charCount(codePoint);
+		}
+		if (current.length() > 0 || lines.isEmpty()) {
+			lines.add(current.toString());
+		}
+		return lines;
+	}
+	*///?} else {
 	public List<String> wrap(String value, int maxWidth) {
 		List<String> result = new ArrayList<>();
 		for (FormattedCharSequence line : Minecraft.getInstance().font
@@ -474,6 +545,7 @@ public final class UiBackend implements Ui.Backend {
 		}
 		return result;
 	}
+	//?}
 
 	@Override
 	public Object[] contextualStates() {

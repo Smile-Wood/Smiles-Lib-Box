@@ -2,7 +2,11 @@ package smile_libbox.client.compat;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+//? if >=26.2 {
+/*import net.minecraft.client.gui.GuiGraphicsExtractor;
+*///?} else {
 import net.minecraft.client.gui.GuiGraphics;
+//?}
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
@@ -10,7 +14,9 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
+//? if <26.2 {
 import net.minecraft.util.FormattedCharSequence;
+//?}
 import smile_libbox.api.ui.Ui;
 import smile_libbox.api.ui.UiCanvas;
 import smile_libbox.api.ui.UiHost;
@@ -245,6 +251,19 @@ public final class VersionedScreen extends Screen implements UiHost {
 		this.spec.init(this);
 	}
 
+	//? if >=26.2 {
+	/*@Override
+	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
+			float partialTick) {
+		this.pendingTipLines = null;
+		this.spec.render(new CanvasImpl(graphics, this.font), this, mouseX, mouseY, partialTick);
+		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+		// tooltip 必须盖在原版 widget 之上，放在 super 之后画
+		this.spec.renderOverlay(new CanvasImpl(graphics, this.font), this,
+				mouseX, mouseY, partialTick);
+		this.flushTooltip(graphics);
+	}
+	*///?} else {
 	@Override
 	public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
 		this.pendingTipLines = null;
@@ -256,6 +275,7 @@ public final class VersionedScreen extends Screen implements UiHost {
 				mouseX, mouseY, partialTick);
 		this.flushTooltip(graphics);
 	}
+	//?}
 
 	@Override
 	public void tooltipLines(int mouseX, int mouseY, List<UiTooltip> lines) {
@@ -274,7 +294,11 @@ public final class VersionedScreen extends Screen implements UiHost {
 	 * （{@code setTooltipForNextFrame}），旧的 {@code renderComponentTooltip}
 	 * 已被移除；这里按版本各调各的。</p>
 	 */
+	//? if >=26.2 {
+	/*private void flushTooltip(GuiGraphicsExtractor graphics) {
+	*///?} else {
 	private void flushTooltip(GuiGraphics graphics) {
+	//?}
 		if (this.pendingTipLines == null) {
 			return;
 		}
@@ -288,12 +312,17 @@ public final class VersionedScreen extends Screen implements UiHost {
 					? Component.literal(line.text) : parseComponent(line.componentJson);
 			components.add(base.copy().withStyle(style));
 		}
+		//? if >=26.2 {
+		/*graphics.setComponentTooltipForNextFrame(this.font, components,
+				this.pendingTipX, this.pendingTipY);
+		*///?} else {
 		//? if >=1.21.8 {
 		/*graphics.setComponentTooltipForNextFrame(this.font, components,
 				this.pendingTipX, this.pendingTipY);
 		*///?} else {
 		graphics.renderComponentTooltip(this.font, components,
 				this.pendingTipX, this.pendingTipY);
+		//?}
 		//?}
 		this.pendingTipLines = null;
 	}
@@ -367,7 +396,11 @@ public final class VersionedScreen extends Screen implements UiHost {
 	public void onClose() {
 		Object parent = this.spec.parent();
 		this.spec.close();
+		//? if >=26.2 {
+		/*Minecraft.getInstance().setScreenAndShow((Screen) parent);
+		*///?} else {
 		Minecraft.getInstance().setScreen((Screen) parent);
+		//?}
 	}
 
 	@Override
@@ -385,14 +418,21 @@ public final class VersionedScreen extends Screen implements UiHost {
 	 * 却点不动、滑条也拖不快。
 	 */
 
+	//? if >=26.2 {
+	/*// 26.2 的渲染入口是 extractRenderState，背景由原版自己画，这里不需要兼容层。
+	*///?} else {
+	//? if >=1.20.2 {
+	/*private final void renderBackgroundCompat(GuiGraphics graphics, int mouseX, int mouseY,
+			float partialTick) {
+		this.renderBackground(graphics, mouseX, mouseY, partialTick);
+	}
+	*///?} else {
 	private final void renderBackgroundCompat(GuiGraphics graphics, int mouseX, int mouseY,
 			float partialTick) {
-		//? if >=1.20.2 {
-		/*this.renderBackground(graphics, mouseX, mouseY, partialTick);
-		*///?} else {
 		this.renderBackground(graphics);
-		//?}
 	}
+	//?}
+	//?}
 
 	//? if >=1.21.9 {
 	/*@Override
@@ -602,13 +642,24 @@ public final class VersionedScreen extends Screen implements UiHost {
 	/** 把 {@code GuiGraphics} + {@code Font} 包装成纯 Java 绘图接口。 */
 	static final class CanvasImpl implements UiCanvas {
 
+		//? if >=26.2 {
+		/*private final GuiGraphicsExtractor graphics;
+		*///?} else {
 		private final GuiGraphics graphics;
+		//?}
 		private final Font font;
 
+		//? if >=26.2 {
+		/*CanvasImpl(GuiGraphicsExtractor graphics, Font font) {
+			this.graphics = graphics;
+			this.font = font;
+		}
+		*///?} else {
 		CanvasImpl(GuiGraphics graphics, Font font) {
 			this.graphics = graphics;
 			this.font = font;
 		}
+		//?}
 
 		@Override
 		public void fill(int x1, int y1, int x2, int y2, int argb) {
@@ -616,14 +667,26 @@ public final class VersionedScreen extends Screen implements UiHost {
 		}
 
 		@Override
+		//? if >=26.2 {
+		/*public void text(String value, int x, int y, int argb, boolean shadow) {
+			this.graphics.text(this.font, value, x, y, argb, shadow);
+		}
+		*///?} else {
 		public void text(String value, int x, int y, int argb, boolean shadow) {
 			this.graphics.drawString(this.font, value, x, y, argb, shadow);
 		}
+		//?}
 
 		@Override
+		//? if >=26.2 {
+		/*public void centered(String value, int x, int y, int argb) {
+			this.graphics.centeredText(this.font, value, x, y, argb);
+		}
+		*///?} else {
 		public void centered(String value, int x, int y, int argb) {
 			this.graphics.drawCenteredString(this.font, value, x, y, argb);
 		}
+		//?}
 
 		@Override
 		public void scissor(int x1, int y1, int x2, int y2) {
@@ -648,6 +711,32 @@ public final class VersionedScreen extends Screen implements UiHost {
 			return this.font.plainSubstrByWidth(value, Math.max(8, maxWidth - 6)) + "…";
 		}
 
+		//? if >=26.2 {
+		/*// 按像素宽度折行：只依赖 Font.width(String)，绕开 FormattedCharSequence 的版本差异。
+		@Override
+		public List<String> wrap(String value, int maxWidth) {
+			List<String> lines = new ArrayList<>();
+			if (maxWidth <= 0) {
+				lines.add(value);
+				return lines;
+			}
+			StringBuilder current = new StringBuilder();
+			for (int i = 0; i < value.length(); ) {
+				int codePoint = value.codePointAt(i);
+				String ch = new String(Character.toChars(codePoint));
+				if (current.length() > 0 && this.font.width(current + ch) > maxWidth) {
+					lines.add(current.toString());
+					current.setLength(0);
+				}
+				current.append(ch);
+				i += Character.charCount(codePoint);
+			}
+			if (current.length() > 0 || lines.isEmpty()) {
+				lines.add(current.toString());
+			}
+			return lines;
+		}
+		*///?} else {
 		@Override
 		public List<String> wrap(String value, int maxWidth) {
 			List<String> result = new ArrayList<>();
@@ -661,5 +750,6 @@ public final class VersionedScreen extends Screen implements UiHost {
 			}
 			return result;
 		}
+		//?}
 	}
 }

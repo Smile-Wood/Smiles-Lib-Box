@@ -1,7 +1,8 @@
 plugins {
 	// 每个版本子工程都会应用一次这个共享脚本。
-	// Loom 版本写死在这里：plugins {} 块读不到 gradle.properties。
-	id 'net.fabricmc.fabric-loom-remap' version '1.19-SNAPSHOT'
+	// Loom 的选取交给 loom-back-compat：1.20.1~1.21.11 用重映射插件，
+	// 26.x 未混淆（无 mappings / intermediary / refmap）用非重映射插件。
+	id 'dev.kikugie.loom-back-compat'
 	id 'maven-publish'
 }
 
@@ -43,7 +44,8 @@ loom {
 dependencies {
 	// 关键：适配层与 mixin 用本节点的 MC 编译，refmap 天然对应这个版本
 	minecraft "com.mojang:minecraft:${mcVersion}"
-	mappings loom.officialMojangMappings()
+	// 非重映射节点（26.x）下这个调用自动变成 no-op
+	loomx.applyMojangMappings()
 	modImplementation "net.fabricmc:fabric-loader:${property('deps.fabric_loader')}"
 	modImplementation "net.fabricmc.fabric-api:fabric-api:${property('deps.fabric_api')}"
 
