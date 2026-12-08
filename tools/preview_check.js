@@ -133,24 +133,25 @@ function check(name, ok, detail) {
   check('锚点图标成为行首', r3.icons[0] === '3', JSON.stringify(r3.icons));
   check('文字紧跟锚点', r3.text === 'X', r3.text);
 
-  // 关键：被折叠的 ⭐/1/2 在锚点左侧，计数必须贴在左端而不是右端
+  // 关键：计数只有一个，且恒定贴右端（不在左端另起一个）
   const sides = await ev(`(() => {
     const t = document.getElementById('track');
     const kids = [...t.children];
-    const chipL = document.getElementById('chipL');
-    const chipR = document.getElementById('chipR');
+    const chips = [...t.querySelectorAll('.chip')];
     return {
-      left: chipL ? chipL.textContent : null,
-      right: chipR ? chipR.textContent : null,
-      leftIsFirst: kids[0] === chipL,
-      rightIsLast: kids[kids.length - 1] === chipR,
+      chipCount: chips.length,
+      chipText: chips[0] ? chips[0].textContent : null,
+      chipIsLast: chips.length ? kids[kids.length - 1] === chips[0] : null,
+      firstIsChip: chips.length ? kids[0] === chips[0] : null,
       icons: [...t.querySelectorAll('.icon')].map(e => e.dataset.res)
     };
   })()`);
-  check('左侧折叠计数贴在行首', sides.leftIsFirst === true && sides.left === '…+3', JSON.stringify(sides));
-  check('右侧折叠计数（若有）贴在行尾', sides.right === null || sides.rightIsLast === true, JSON.stringify(sides));
-  check('左右计数之和 = 总数 − 可见图标数',
-    (3) + 0 === 6 - sides.icons.length, `left=3 right=${sides.right} shown=${sides.icons.length}`);
+  check('只有一个溢出计数', sides.chipCount === 1, JSON.stringify(sides));
+  check('计数贴右端', sides.chipIsLast === true, JSON.stringify(sides));
+  check('左端不出现计数', sides.firstIsChip === false, JSON.stringify(sides));
+  check('计数 = 总数 − 锚点 − 可见尾部',
+    sides.chipText === '…+' + (6 - 1 - (sides.icons.length - 1)),
+    `chip=${sides.chipText} shown=${sides.icons.length}`);
   await shot('s_03_anchor_middle');
 
   console.log('\n=== 4. 取消横向平移动画，改纵向刷新 ===');
