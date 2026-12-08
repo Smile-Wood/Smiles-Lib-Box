@@ -167,11 +167,19 @@ tooltip 内容是**原样的 MC 文本组件 JSON 字符串**，由按版本编�
 ## 构建
 
 ```bash
-./gradlew build publishToMavenLocal     # 8 个 intermediary 版本节点
+./gradlew build publishToMavenLocal     # 9 个版本节点
 python tools/selftest-number/run_selftest.py   # 数字输入校验的纯 Java 回归
+bash tools/selftest-info/run.sh                # HUD 信息条的逻辑回归（38 项）
 ```
 
 第一条产物在 `versions/<版本>/build/libs/smile_libbox-1.0.28+<版本>.jar`，覆盖全部九个支持版本。26.2 节点用非重映射 Loom 插件（`loom-back-compat`）：26.x 的客户端未混淆且官方不发布 mappings，所以那里的 `mappings loom.officialMojangMappings()` 是空操作，产物也不需要 refmap。
+
+**为什么是九个 jar 而不是一个**：1.20.1 ~ 1.21.11 用 intermediary 名（`class_332`），26.2 用 Mojang 正式名（`GuiGraphicsExtractor`）；同一个类文件的一个方法引用只能写一个名字。再加上 26.2 需要 Java 25，产物在 Java 17 上加载不了。详见 [doc/MIXIN_MAP.md](doc/MIXIN_MAP.md)。
+
+## 改 mixin 之前先看这个
+
+- [doc/MIXIN_MAP.md](doc/MIXIN_MAP.md) — 注入点、版本分支、八版符号差异、可合并分组、故障排查
+- [doc/MIXIN_MAP.html](doc/MIXIN_MAP.html) — 同一份内容的交互版，左边点版本、右边看该版实际编出的注入目标（`javap` 读 jar 常量池得出，不是照抄源码）
 
 ## License
 

@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smile's Lib Box · Mixin 版本对照</title>
+<style>
+  :root {
+    --bg: #14161a;
+    --panel: #1b1e24;
+    --panel2: #22262e;
+    --line: #2e333d;
+    --text: #e6e8ec;
+    --dim: #9aa1ad;
+    --faint: #6b7280;
+    --blue: #5aa9f5;
+    --green: #4cc38a;
+    --amber: #e5a33c;
+    --red: #e05c5c;
+    --purple: #a48af0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 20px 48px;
+    background: var(--bg);
+    color: var(--text);
+    font: 13px/1.6 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  h1 { font-size: 19px; font-weight: 500; margin: 0 0 6px; }
+  .sub { color: var(--dim); font-size: 13px; margin-bottom: 22px; }
+  .sub code { color: var(--blue); background: rgba(90,169,245,.1); padding: 1px 5px; border-radius: 3px; }
+
+  .grid { display: grid; grid-template-columns: 200px 1fr; gap: 18px; align-items: start; }
+
+  .list { display: flex; flex-direction: column; gap: 4px; }
+  .ver {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 11px; border-radius: 7px; cursor: pointer;
+    background: var(--panel); border: 1px solid transparent;
+    font-variant-numeric: tabular-nums; transition: background .12s, border-color .12s;
+  }
+  .ver:hover { background: var(--panel2); }
+  .ver.on { background: var(--panel2); border-color: var(--blue); }
+  .ver .n { font-weight: 500; }
+  .ver .tag { font-size: 11px; color: var(--faint); }
+  .ver.on .tag { color: var(--blue); }
+
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; }
+  .head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+  .head .big { font-size: 16px; font-weight: 500; }
+  .head .meta { font-size: 12px; color: var(--faint); }
+
+  .row { display: grid; grid-template-columns: 128px 1fr; gap: 12px; padding: 7px 0; align-items: start; }
+  .row + .row { border-top: 1px dashed rgba(255,255,255,.05); }
+  .k { color: var(--dim); font-size: 12px; }
+  .v { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 12px; word-break: break-all; }
+  .v .hl { color: var(--green); }
+  .v .alt { color: var(--amber); }
+  .v .note { font-family: system-ui, sans-serif; color: var(--faint); font-size: 11px; margin-left: 6px; }
+
+  .badge { display: inline-block; padding: 1px 7px; border-radius: 4px; font-size: 11px; font-family: system-ui, sans-serif; }
+  .b-ok { background: rgba(76,195,138,.14); color: var(--green); }
+  .b-warn { background: rgba(229,163,60,.14); color: var(--amber); }
+  .b-split { background: rgba(164,138,240,.14); color: var(--purple); }
+
+  .note-box { margin-top: 16px; padding: 12px 14px; border-radius: 8px; font-size: 12px; line-height: 1.65; }
+  .nb-blue { background: rgba(90,169,245,.08); border-left: 2px solid var(--blue); color: #c3d9f0; }
+  .nb-amber { background: rgba(229,163,60,.08); border-left: 2px solid var(--amber); color: #e8d3ac; }
+  .nb-green { background: rgba(76,195,138,.08); border-left: 2px solid var(--green); color: #bfe3ce; }
+
+  .legend { margin-top: 22px; display: flex; gap: 18px; flex-wrap: wrap; font-size: 12px; color: var(--dim); }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+
+  @media (max-width: 760px) {
+    .grid { grid-template-columns: 1fr; }
+    .list { flex-direction: row; flex-wrap: wrap; }
+    .ver { flex: 1 0 auto; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Mixin 版本对照</h1>
+  <div class="sub">九个节点解包后实测的注入目标。左边点版本，右边看这一版实际编出了什么。<code>javap</code> 读的是 jar 里的常量池，不是源码。</div>
+
+  <div class="grid">
+    <div class="list" id="list"></div>
+    <div class="panel" id="panel"></div>
+  </div>
+
+  <div class="legend">
+    <span><i style="background:var(--green)"></i>G1 / G3 可合并</span>
+    <span><i style="background:var(--amber)"></i>G2 / G4 卡在签名或 Java 版本</span>
+    <span><i style="background:var(--purple)"></i>G5 必须独立</span>
+    <span style="margin-left:auto;color:var(--faint)">九个节点解包实测，共 5 个可成立的分组</span>
+  </div>
+</div>
+
+<script>
+const DATA = [
+  { v: '1.20.1',  cls: 61, java: 17, group: 'G1', hud: 'method_1753', scr: 'method_47413', edit: 'renderWithTooltip', hudSig: 'GuiGraphics, float',
+    note: '最小基线。panel() 走「32px 平铺 + 0.25 亮度」分支，用到 class_2960 / field_44669 / method_25293 / method_51422 四个专属符号。HUD 注入处理器签名是 (GuiGraphics, float)。' },
+  { v: '1.20.4',  cls: 61, java: 17, group: 'G1', hud: 'method_1753', scr: 'method_47413', edit: 'renderWithTooltip', hudSig: 'GuiGraphics, float',
+    note: '与 1.20.1 符号集完全一致的子集关系，没有独有符号。可以和 1.20.1 合成一个 jar。' },
+  { v: '1.20.6',  cls: 65, java: 21, group: 'G2', hud: 'method_1753', scr: 'method_47413', edit: 'renderWithTooltip', hudSig: 'GuiGraphics, float',
+    note: 'Java 基线跳到 21，但 HUD 注入处理器仍是 (GuiGraphics, float)。原版改用 renderMenuBackground，1.20.1 那四个平铺符号从这里消失。因 Java 版本不同，无法并入 G1。' },
+  { v: '1.21.1',  cls: 65, java: 21, group: 'G3', hud: 'method_1753', scr: 'method_47413', edit: 'renderWithTooltip', hudSig: 'GuiGraphics, DeltaTracker',
+    note: 'HUD 渲染多出 DeltaTracker（class_9779），注入处理器签名变成 (GuiGraphics, DeltaTracker)。这是与 1.20.6 的硬分界，两者不能合并。' },
+  { v: '1.21.4',  cls: 65, java: 21, group: 'G3', hud: 'method_1753', scr: 'method_47413', edit: 'renderWithTooltip', hudSig: 'GuiGraphics, DeltaTracker',
+    note: '与 1.21.1 符号集和签名完全一致。' },
+  { v: '1.21.5',  cls: 65, java: 21, group: 'G3', hud: 'method_1753', scr: 'method_47413', edit: 'renderWithTooltip', hudSig: 'GuiGraphics, DeltaTracker',
+    note: '与 1.21.1 符号集和签名完全一致。' },
+  { v: '1.21.8',  cls: 65, java: 21, group: 'G3', hud: 'method_1753', scr: 'method_47413', edit: 'renderWithTooltip', hudSig: 'GuiGraphics, DeltaTracker',
+    note: '与 1.21.1 符号集和签名完全一致。GUI 渲染开始转向状态化模型，但注入点没变。' },
+  { v: '1.21.11', cls: 65, java: 21, group: 'G4', hud: 'method_1753', scr: 'method_47413', edit: 'renderWithTooltipAndSubtitles', hudSig: 'GuiGraphics, DeltaTracker',
+    note: '源码方法名改成 renderWithTooltipAndSubtitles，映射结果仍是 method_47413。但输入事件从 (double,double,int) 换成了 MouseButtonEvent / KeyEvent 对象，Screen 的 5 个 @Override 签名全变，所以不能并进 G3。' },
+  { v: '26.2',    cls: 69, java: 25, group: 'G5', hud: 'extractRenderState', scr: 'extractRenderStateWithTooltipAndSubtitles', edit: 'extractRenderStateWithTooltipAndSubtitles', hudSig: 'GuiGraphicsExtractor, DeltaTracker',
+    note: 'MC 未混淆，全部 Mojang 正式名。Gui 不再是 HUD，HUD 拆成独立的 Hud。Java 25、class 69、无 intermediary。三条都是硬隔离，必须独立成 jar。' },
+];
+
+const GROUP_INFO = {
+  G1: { name: 'G1 · 1.20.1 / 1.20.4', color: 'b-ok', desc: 'Java 17，旧 GUI 背景，HUD 签名 (GuiGraphics, float)' },
+  G2: { name: 'G2 · 1.20.6', color: 'b-warn', desc: 'Java 21，但 HUD 签名仍是旧的 —— 卡在 Java 版本上' },
+  G3: { name: 'G3 · 1.21.1 – 1.21.8', color: 'b-ok', desc: 'Java 21，HUD 签名带 DeltaTracker，公开签名一致' },
+  G4: { name: 'G4 · 1.21.11', color: 'b-warn', desc: '输入事件换成事件对象，5 个 @Override 签名全变' },
+  G5: { name: 'G5 · 26.2', color: 'b-split', desc: 'Mojang 正式名 + Java 25，硬隔离' },
+};
+
+const EDIT_NOTE = {
+  '1.20.1': '注解写 "renderWithTooltip"，编译期被 remap 成 method_47413。',
+  '1.21.11': '注解写 "renderWithTooltipAndSubtitles"，remap 后还是 method_47413。',
+  '26.2': '注解写 "extractRenderStateWithTooltipAndSubtitles"，直接就是源码名，没有 remap。',
+};
+
+const listEl = document.getElementById('list');
+const panelEl = document.getElementById('panel');
+let cur = 3;
+
+function fmtCls(n) {
+  return 'major ' + n + ' · Java ' + (n - 44);
+}
+
+function render() {
+  listEl.innerHTML = DATA.map((d, i) =>
+    `<div class="ver${i === cur ? ' on' : ''}" data-i="${i}">
+       <span class="n">${d.v}</span>
+       <span class="tag">${d.group} · Java ${d.java}</span>
+     </div>`).join('');
+
+  const d = DATA[cur];
+  const g = GROUP_INFO[d.group];
+  const r = (k, v, extra) =>
+    `<div class="row"><div class="k">${k}</div><div class="v">${v}${extra || ''}</div></div>`;
+
+  panelEl.innerHTML = `
+    <div class="head">
+      <span class="big">Minecraft ${d.v}</span>
+      <span class="meta">${d.group === 'G5' ? 'Mojang 正式名' : 'intermediary 命名空间'}</span>
+      <span class="badge ${g.color}">${g.name}</span>
+    </div>
+    ${r('类文件版本', fmtCls(d.cls))}
+    ${r('Java 目标', 'Java ' + d.java + (d.java === 17 ? '<span class="note">最低基线</span>' : ''))}
+    ${r('HUD 注入点', `<span class="hl">${d.hud}</span>`)}
+    ${r('HUD 处理器签名', `<span class="alt">(${d.hudSig})</span>`)}
+    ${r('界面注入点', `<span class="hl">${d.scr}</span>`)}
+    ${r('源码方法名', `<span class="alt">${d.edit}</span><span class="note">${EDIT_NOTE[d.v] || '注解里写这个名字，remap 成上面的 intermediary'}</span>`)}
+    ${r('compatibilityLevel', 'JAVA_' + d.java)}
+    <div class="note-box ${d.group === 'G5' ? 'nb-amber' : (g.color === 'b-ok' ? 'nb-green' : 'nb-blue')}">${d.note}</div>
+    <div class="note-box nb-blue">${g.desc}</div>
+  `;
+
+  listEl.querySelectorAll('.ver').forEach(el => {
+    el.onclick = () => { cur = +el.dataset.i; render(); };
+  });
+}
+
+render();
+</script>
+</body>
+</html>

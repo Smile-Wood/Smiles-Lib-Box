@@ -169,11 +169,19 @@ The page has two identical tabs, `test1` and `test2`. Rows appear in the declara
 ## Build
 
 ```bash
-./gradlew build publishToMavenLocal     # every version node
+./gradlew build publishToMavenLocal     # all 9 version nodes
 python tools/selftest-number/run_selftest.py   # pure-Java numeric validation regression
+bash tools/selftest-info/run.sh                # HUD Info bar logic regression (38 checks)
 ```
 
 The first command writes `versions/<version>/build/libs/smile_libbox-1.0.28+<version>.jar` for all nine supported versions. The 26.2 node uses the non-remapping Loom plugin (`loom-back-compat`): 26.x ships an unobfuscated client with no official mappings, so `mappings loom.officialMojangMappings()` is a no-op there and the jar needs no refmap.
+
+**Why nine jars and not one**: 1.20.1 – 1.21.11 speak intermediary (`class_332`) while 26.2 speaks Mojang's own names (`GuiGraphicsExtractor`); a single method reference in a class file can only carry one of them. On top of that, 26.2 needs Java 25, so its classes cannot load on Java 17. See [doc/MIXIN_MAP.md](doc/MIXIN_MAP.md).
+
+## Before touching a mixin
+
+- [doc/MIXIN_MAP.md](doc/MIXIN_MAP.md) — injection points, version branches, symbol differences across the eight intermediary nodes, viable merge groups, troubleshooting
+- [doc/MIXIN_MAP.html](doc/MIXIN_MAP.html) — interactive version: pick a version on the left, see what that node actually compiled to (read from the jar's constant pool via `javap`, not copied from source)
 
 ## License
 
