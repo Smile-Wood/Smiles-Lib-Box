@@ -14,13 +14,17 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import smile_libbox.api.hud.Info;
 import smile_libbox.api.notify.Notifications;
 
 /**
- * 在 HUD 渲染结束后画通知栈 —— 负责「游戏内、没有打开界面」这一种情形。
+ * 在 HUD 渲染结束后画通知栈与信息条 —— 负责「游戏内、没有打开界面」这一种情形。
  *
- * <p>有界面时（含主菜单）由 {@code LibNotificationsScreenMixin} 负责，两者分工不重叠：
- * 原版只在没有界面时才会渲染 HUD，所以这里天然就是「纯游戏内」，
+ * <p>有界面时（含主菜单）由 {@code LibNotificationsScreenMixin} 负责通知；
+ * <b>信息条刻意不进那条路径</b>：它是 HUD 元件，打开任何界面都该整条消失，
+ * 而不像通知那样需要「在哪都能看见」。</p>
+ *
+ * <p>原版只在没有界面时才会渲染 HUD，所以这里天然就是「纯游戏内」，
  * 不会和界面那条路径叠影。</p>
  *
  * <p>为什么挂在 HUD 而不是帧末的 GameRenderer：HUD 渲染时 GUI 投影矩阵已经是好的，
@@ -42,10 +46,7 @@ public abstract class LibNotificationsMixin {
 	//? if <1.21.1 {
 	@Inject(method = "render", at = @At("TAIL"))
 	private void libbox$drawNotifications(GuiGraphics graphics, float partialTick, CallbackInfo ci) {
-		if (clientReady() && graphics != null) {
-			Notifications.render(graphics, Minecraft.getInstance().getWindow().getGuiScaledWidth(),
-					Minecraft.getInstance().getWindow().getGuiScaledHeight());
-		}
+		drawAll(graphics);
 	}
 	//?}
 
@@ -53,10 +54,7 @@ public abstract class LibNotificationsMixin {
 	/*@Inject(method = "render", at = @At("TAIL"))
 	private void libbox$drawNotifications(GuiGraphics graphics,
 			net.minecraft.client.DeltaTracker deltaTracker, CallbackInfo ci) {
-		if (clientReady() && graphics != null) {
-			Notifications.render(graphics, Minecraft.getInstance().getWindow().getGuiScaledWidth(),
-					Minecraft.getInstance().getWindow().getGuiScaledHeight());
-		}
+		drawAll(graphics);
 	}
 	*///?}
 
@@ -64,12 +62,21 @@ public abstract class LibNotificationsMixin {
 	/*@Inject(method = "extractRenderState", at = @At("TAIL"))
 	private void libbox$drawNotifications(GuiGraphicsExtractor graphics,
 			net.minecraft.client.DeltaTracker deltaTracker, CallbackInfo ci) {
-		if (clientReady() && graphics != null) {
-			Notifications.render(graphics, Minecraft.getInstance().getWindow().getGuiScaledWidth(),
-					Minecraft.getInstance().getWindow().getGuiScaledHeight());
-		}
+		drawAll(graphics);
 	}
 	*///?}
+
+	private static void drawAll(Object graphics) {
+		if (!clientReady() || graphics == null) {
+			return;
+		}
+		Minecraft client = Minecraft.getInstance();
+		int width = client.getWindow().getGuiScaledWidth();
+		int height = client.getWindow().getGuiScaledHeight();
+		Notifications.render(graphics, width, height);
+		// 信息条与通知共用这一层：都是 HUD 元件，同进同退
+		Info.render(graphics, width, height);
+	}
 
 	/**
 	 * 这一帧该不该画：库可用、没隐藏 HUD、也没有打开界面。
@@ -78,7 +85,7 @@ public abstract class LibNotificationsMixin {
 	 * {@code Gui.screen()}，那部分判断放在下面的条件块里。</p>
 	 */
 	private static boolean clientReady() {
-		if (!Notifications.available()) {
+		if (!Notifications.available() && !Info.available()) {
 			return false;
 		}
 		Minecraft client = Minecraft.getInstance();

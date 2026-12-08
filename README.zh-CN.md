@@ -55,6 +55,60 @@
 | `ui.ConfigLayout` / `ConfigValues` | JSON 路线，得到同一个 `ConfigSpec` |
 | `ui.UiHost#tooltip` / `#tooltipLines` | 原版 tooltip，可逐行上色 |
 | `notify.Notifications` | 弹出消息栈：`show` / `render` / `clear` |
+| `hud.Info` | 游戏内 HUD 信息条：`create` / `show` / `showText` / `change` / `feed` / `delete` |
+
+## 游戏内 HUD 信息条（`hud.Info`）
+
+贴屏幕左下／右下的一条窄栏，只画在 HUD 层 —— 打开任何界面时和 HUD 一起消失，
+不会盖在菜单上。
+
+```java
+Info bar = Info.create(Info.Anchor.LEFT, 120);        // 宽度是硬上限
+bar.show(stack(DIAMOND), stack(GOLD_INGOT), "🔥");
+bar.showText(0, "123");                                // 在第 0 个资源后短暂显示文字
+bar.change(GOLD_INGOT, EMERALD, "换成绿宝石");          // 按内容换图标，并顶到最前
+```
+
+| 规则 | 行为 |
+| --- | --- |
+| 长度 | 锁定为 `create` 传入的值，再钳到「屏幕边缘 → 原版快捷栏」减去 `reserve`。内容靠折叠，绝不把条撑宽。 |
+| 刷新 | 整行一起向上滚一格 —— 不逐项错峰、不左右平移、不做宽度动画。 |
+| `change(旧, 新)` | 按资源内容匹配，把新资源顶到最前，且**不触发**滚动动画（换图标不该让整行闪一下）。 |
+| `change(旧, 新, 文字)` | 同上，另加文字升降动效；旧资源本就在首位时，图标也不重播。 |
+| 溢出 | `[锚点][文字] …… [尾部 1~3 个资源][…+N]`；`N` 涵盖锚点左侧与被折叠的全部数量。 |
+| 资源 | `ItemStack` 画成物品图标；`String` / `Component` 画成文字；其它取 `toString()`。 |
+
+### 自定义列表
+
+`feed(Supplier<List<?>>)` 定期重读列表，**按给定顺序**显示 —— 不自动调度、不重排、
+不把某项抢到前面。列表里插 `Info.L` / `Info.R` 可切换其后资源的对齐侧，
+于是同一行能左边放状态、右边放指示灯：
+
+```java
+bar.feed(() -> List.of("存活 3 天", Info.R, stack(GOLD_INGOT), "在线 12 人"));
+```
+
+只在游戏内显示：信息条绑定 HUD，有界面时整条隐藏。
+
+## 调试指令
+
+`/showtestinfo` —— 信息条的目视验收入口。默认可用（只注册一条指令：不挂 tick、
+不建任何条，不调就没有任何影响）；加 `-Dsmile_libbox.debug=false` 可彻底关闭。
+
+| 子命令 | 展示内容 |
+| --- | --- |
+| `show` | 4 个资源（物品 + emoji）带文字 —— 基本形态 |
+| `many [n]` | `n` 个资源 —— 溢出折叠与 `…+N` 计数 |
+| `text <索引> <内容>` | 在某个资源后挂文字 —— 原地换字 |
+| `change` | 换图标 —— 确认整行**不**滚动 |
+| `feed` | 自定义列表 + `Info.L` / `Info.R` 分段对齐 |
+| `tick` | 列表每 500ms 变一次 —— 向上滚一格 |
+| `right` | 右下角信息条 —— 镜像与宽度钳制 |
+| `width <n>` | 改宽度上限 —— 内容折叠而不撑宽 |
+| `off` | 收掉信息条，恢复干净 HUD |
+
+逻辑（不是像素）由 `bash tools/selftest-info/run.sh` 覆盖：21 条断言，覆盖顺序、
+各方法的动画静默性、`feed` 调度、标记、文字到期与宽度下限。
 
 ## 配置行类型
 

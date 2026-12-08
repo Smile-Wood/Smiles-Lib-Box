@@ -55,6 +55,61 @@ Across namespace generations (1.20.1–1.21.11 intermediary vs. 26.2 official na
 | `ui.ConfigLayout` / `ConfigValues` | JSON route to the same `ConfigSpec` |
 | `ui.UiHost#tooltip` / `#tooltipLines` | Vanilla tooltips, optionally coloured per line |
 | `notify.Notifications` | Notification stack: `show` / `render` / `clear` |
+| `hud.Info` | In-game HUD bar: `create` / `show` / `showText` / `change` / `feed` / `delete` |
+
+## In-game HUD bar (`hud.Info`)
+
+A narrow strip pinned to the bottom-left or bottom-right, drawn on the HUD layer only —
+it disappears with the HUD when any screen is open, and never draws over menus.
+
+```java
+Info bar = Info.create(Info.Anchor.LEFT, 120);        // width is a hard cap
+bar.show(stack(DIAMOND), stack(GOLD_INGOT), "🔥");
+bar.showText(0, "123");                                // brief text after resource 0
+bar.change(GOLD_INGOT, EMERALD, "换成绿宝石");          // swap by content, jump to front
+```
+
+| Rule | Behaviour |
+| --- | --- |
+| Length | Locked to the value passed to `create`, clamped to *screen edge → vanilla hotbar* minus `reserve`. Content folds, never stretches the bar. |
+| Refresh | One row scrolls up, the whole row together — no per-item stagger, no horizontal sliding, no width animation. |
+| `change(old, new)` | Matches by resource content, moves the new one to the front **without** the scroll animation (swapping an icon shouldn't flash the row). |
+| `change(old, new, text)` | Same, plus the text animates in. If the old resource was already first, the icon does not replay either. |
+| Overflow | `[anchor][text] …… [1~3 tail resources][…+N]`; `N` covers both the resources left of the anchor and those that did not fit. |
+| Resources | `ItemStack` renders as an item icon; `String` / `Component` as text; anything else via `toString()`. |
+
+### Custom lists
+
+`feed(Supplier<List<?>>)` re-reads the list periodically and shows it **in the given
+order** — no auto-scheduling, no re-sorting, no promotion to the front. Insert `Info.L` /
+`Info.R` to switch the alignment side of the resources that follow, so one row can carry
+left-hand status and right-hand indicators at once:
+
+```java
+bar.feed(() -> List.of("存活 3 天", Info.R, stack(GOLD_INGOT), "在线 12 人"));
+```
+
+Only in-game: the bar is bound to the HUD and hides whenever a screen is open.
+
+## Debug command
+
+`/showtestinfo` — visual acceptance for the HUD bar. Enabled by default (it only registers
+a command: no ticks, no bars until invoked); pass `-Dsmile_libbox.debug=false` to disable.
+
+| Subcommand | What it shows |
+| --- | --- |
+| `show` | 4 resources (items + emoji) with text — the basic shape |
+| `many [n]` | `n` resources — overflow folding and the `…+N` count |
+| `text <idx> <content>` | Text anchored at a resource — in-place text swap |
+| `change` | Icon swap — confirms the row does **not** scroll |
+| `feed` | Custom list with `Info.L` / `Info.R` split alignment |
+| `tick` | List changes every 500 ms — the one-row-up scroll |
+| `right` | Right-hand bar — mirroring and width clamping |
+| `width <n>` | Change the width cap — content folds instead of stretching |
+| `off` | Clear the bar, back to a clean HUD |
+
+Logic (not pixels) is covered by `bash tools/selftest-info/run.sh` — 21 assertions on
+ordering, silences behaviour, `feed` scheduling, markers, text expiry and width floors.
 
 ## Config screen rows
 
