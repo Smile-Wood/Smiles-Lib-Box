@@ -207,6 +207,115 @@ function check(name, ok, detail) {
   check('条不压版本号', ov.hit === false, JSON.stringify(ov));
   await shot('s_06_final');
 
+  /* ---------------- 自动折叠 ---------------- */
+  const chipInfo = () => ev(`(() => {
+    const c = document.getElementById('chip');
+    const ic = [...document.querySelectorAll('#track .icon')];
+    const shown = ic.filter(e => e.getBoundingClientRect().width >= 4)
+                     .map(e => e.dataset.id);
+    return {
+      chipW: Math.round(c.getBoundingClientRect().width),
+      chipText: c.querySelector('.c').textContent,
+      shown,
+      shownCount: shown.length,
+      hidden: InfoBar.chipHidden,
+      trackOverflow: Math.round(document.getElementById('bar').getBoundingClientRect().width
+        - document.getElementById('stage').clientWidth)
+    };
+  })()`);
+
+  console.log('\n=== 12. 少量图标放得下 → 不折叠 ===');
+  await ev(`CONFIG.collapse = true; document.getElementById('collapse').checked = true;
+            InfoBar.show(3); InfoBar.layout()`);
+  await sleep(420);
+  const few = await chipInfo();
+  check('3 个图标全露', few.shownCount === 3, JSON.stringify(few));
+  check('无 …+N 占位', few.chipW === 0 && few.hidden === 0, `chipW=${few.chipW} hidden=${few.hidden}`);
+
+  console.log('\n=== 13. 图标过多 + 长文字 → 自动出 …+N ===');
+  await ev(`InfoBar.show(40)`);
+  await sleep(500);
+  const wide0 = await chipInfo();
+  check('40 个图标单独放得下', wide0.chipW === 0 && wide0.shownCount === 40, JSON.stringify(wide0));
+
+  await ev(`InfoBar.showText(0, '一段相当长的说明文字，用来把轨道撑到放不下后面的图标')`);
+  await sleep(700);
+  const wide1 = await chipInfo();
+  check('撑不下后出现 …+N', wide1.chipW > 0 && wide1.hidden > 0, JSON.stringify(wide1));
+  check('…+N 文案与实际隐藏数一致',
+    wide1.chipText === '…+' + wide1.hidden, `${wide1.chipText} vs hidden=${wide1.hidden}`);
+  check('露出的图标数 = 总数 − 隐藏数',
+    wide1.shownCount === 40 - wide1.hidden, `shown=${wide1.shownCount} hidden=${wide1.hidden}`);
+  check('条不超出舞台', wide1.trackOverflow <= 0, `overflow=${wide1.trackOverflow}px`);
+  await shot('s_07_collapsed');
+
+  console.log('\n=== 14. 折叠时露出连续前缀，且必须保住文字挂靠的图标 ===');
+  await ev(`InfoBar.clearText(true)`);
+  await sleep(360);
+  await ev(`InfoBar.showText(6, '挂在第 7 个图标上')`);
+  await sleep(700);
+  const keep0 = await chipInfo();
+  const keepIds = keep0.shown;
+  check('第 1 个图标始终保留', keepIds.includes('ic0'), JSON.stringify(keepIds));
+  check('文字挂靠的图标保留', keepIds.includes('ic6'), JSON.stringify(keepIds));
+  check('露出的是连续前缀（ic0..icK）',
+    keepIds.join(',') === [...Array(keepIds.length).keys()].map(i => 'ic' + i).join(','),
+    JSON.stringify(keepIds));
+  check('…+N 在可见图标之后（末尾语义）',
+    keep0.hidden === 40 - keepIds.length, `shown=${keepIds.length} hidden=${keep0.hidden}`);
+  await shot('s_08_collapsed_anchor7');
+
+  console.log('\n=== 15. 文字收走后折叠自动展开 ===');
+  await ev(`InfoBar.clearText(true)`);
+  await sleep(620);
+  const afterClear = await chipInfo();
+  check('文字离场后 …+N 收回', afterClear.chipW === 0 && afterClear.hidden === 0, JSON.stringify(afterClear));
+  check('40 个图标全部回来', afterClear.shownCount === 40, `shown=${afterClear.shownCount}`);
+  await shot('s_09_expanded_again');
+
+  console.log('\n=== 16. 关掉折叠 → 不再出现 …+N ===');
+  await ev(`InfoBar.collapse(false)`);
+  await sleep(220);
+  await ev(`InfoBar.showText(0, '一段相当长的说明文字，用来把轨道撑到放不下后面的图标')`);
+  await sleep(700);
+  const noCol = await chipInfo();
+  check('关闭后没有 …+N', noCol.chipW === 0 && noCol.hidden === 0, JSON.stringify(noCol));
+  check('关闭后图标全露（靠 overflow 裁剪）', noCol.shownCount === 40, `shown=${noCol.shownCount}`);
+  await shot('s_10_no_collapse');
+
+  console.log('\n=== 17. 舞台变窄 → 折叠跟随 ===');
+  await ev(`InfoBar.clearText(true); InfoBar.collapse(true); InfoBar.show(40);
+            document.getElementById('stage').style.width = '34%'`);
+  await sleep(650);
+  const narrow = await chipInfo();
+  check('40 图标在窄舞台下折叠', narrow.hidden > 0 && narrow.chipW > 0, JSON.stringify(narrow));
+  check('窄舞台仍不溢出', narrow.trackOverflow <= 0, `overflow=${narrow.trackOverflow}px`);
+  await shot('s_11_narrow');
+  await ev(`document.getElementById('stage').style.width = ''`);
+
+  console.log('\n=== 18. 极端：锚点很靠后 + 长文字 → 文字带省略号，条仍不溢出 ===');
+  await ev(`InfoBar.collapse(true); InfoBar.show(40);
+            InfoBar.showText(35, '这条文字挂在很靠后的图标上，而且相当长，一定放不下')`);
+  await sleep(700);
+  const extreme = await ev(`(() => {
+    const t = document.querySelector('#track .txt');
+    const b = document.getElementById('bar').getBoundingClientRect();
+    const s = document.getElementById('stage');
+    return {
+      hasEllipsis: t ? getComputedStyle(t.querySelector('.t') || t).textOverflow : '',
+      clipped: t ? InfoBar.text.clipped : null,
+      hidden: InfoBar.chipHidden,
+      overflow: Math.round(b.width - s.clientWidth),
+      chipLast: document.getElementById('track').lastElementChild.id === 'chip'
+    };
+  })()`);
+  check('文字被判定为截断', extreme.clipped === true, JSON.stringify(extreme));
+  check('截断用省略号而非硬切', extreme.hasEllipsis === 'ellipsis', extreme.hasEllipsis);
+  check('仍然出现 …+N 折叠', extreme.hidden > 0, `hidden=${extreme.hidden}`);
+  check('…+N 在行尾', extreme.chipLast === true);
+  check('极端场景不溢出', extreme.overflow <= 0, `overflow=${extreme.overflow}px`);
+  await shot('s_12_extreme');
+
   console.log(`\n${fail === 0 ? '== 全部通过 ==' : '== 有失败项 =='}  ${pass} passed / ${fail} failed`);
   ws.close(); proc.kill(); await sleep(300);
   process.exit(fail === 0 ? 0 : 1);

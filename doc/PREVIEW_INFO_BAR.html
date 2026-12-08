@@ -93,6 +93,7 @@
     position: absolute;
     bottom: var(--bar-bm);
     min-width: var(--bar-minw);
+    max-width: calc(100% - 8px);
     width: auto;
     display: flex;
     align-items: stretch;
@@ -128,7 +129,7 @@
     flex: 1 1 auto;
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 0;
     padding: 4px 7px;
     overflow: hidden;
     font: 600 13px system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
@@ -141,7 +142,12 @@
     height: 15px;
     display: flex;
     align-items: center;
-    will-change: transform;
+    will-change: transform, width;
+    overflow: hidden;
+    transition:
+      width var(--t-width) cubic-bezier(.22, .9, .24, 1),
+      margin var(--t-width) cubic-bezier(.22, .9, .24, 1),
+      opacity var(--t-width) ease;
   }
   .icon .ico {
     height: 100%;
@@ -154,6 +160,28 @@
   }
   .icon.hl .ico { box-shadow: inset 0 0 0 1px rgba(255,255,255,.85), 0 0 6px -1px var(--bar-accent); }
 
+  /* ---- 折叠占位：…+N ----
+     常驻 DOM、宽度走 JS 内联值，所以「收起/展开」都是平滑的宽度过渡，
+     不会让后面的图标瞬移。 */
+  .chip {
+    flex: 0 0 auto;
+    width: 0;
+    height: 15px;
+    overflow: hidden;
+    will-change: width, margin;
+    transition:
+      width var(--t-width) cubic-bezier(.22, .9, .24, 1),
+      margin var(--t-width) cubic-bezier(.22, .9, .24, 1);
+  }
+  .chip .c {
+    height: 15px; display: flex; align-items: center; padding: 0 4px;
+    border-radius: 2px; background: rgba(255, 255, 255, .13);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22);
+    font: 700 10px/15px system-ui, sans-serif; color: #fff;
+    text-shadow: 1px 1px 0 rgba(0, 0, 0, .9); letter-spacing: .2px;
+    white-space: nowrap;
+  }
+
   /* ---- 文字：临时挂在某个图标后面 ----
      外层负责宽度伸缩（挤开后面的图标），内层负责纵向升降。 */
   .txt {
@@ -165,9 +193,14 @@
     color: #fff;
     text-shadow: 1px 1px 0 rgba(0, 0, 0, .9);
     width: 0;
-    transition: width var(--t-width) cubic-bezier(.22, .9, .24, 1);
+    margin-left: 0;
+    transition:
+      width var(--t-width) cubic-bezier(.22, .9, .24, 1),
+      margin var(--t-width) cubic-bezier(.22, .9, .24, 1);
   }
-  .txt.open { width: var(--txt-w); }
+  .txt.open { width: var(--txt-w); margin-left: var(--gap); }
+  /* 空间不够时按省略号收尾，而不是硬切半个字 */
+  .txt.clip .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .txt .t {
     display: block;
     transition: transform var(--t-text) cubic-bezier(.3, .9, .3, 1), opacity var(--t-text) ease;
@@ -238,8 +271,8 @@
 
 <h1>InfoBar · showText 预览</h1>
 <div class="sub">
-  本版只保留一条主线：<b>图标常驻，<code>showText</code> 在指定图标后短暂显示文字，然后复原</b>。<br>
-  其余控制函数（change / pop / insert / 折叠 / 逐条显示）已注释掉，代码面板里能看到它们的位置。
+  主线是 <b>图标常驻，<code>showText</code> 在指定图标后短暂显示文字，然后复原</b>；空间不够时<b>自动折叠</b>成 <code>…+N</code>。<br>
+  其余控制函数（change / pop / insert / 逐条显示）暂时注释掉，代码面板里能看到它们的位置。
 </div>
 
 <div class="wrap">
@@ -256,7 +289,9 @@
 
         <div class="bar" id="bar" data-anchor="left">
           <div class="bar-accent"></div>
-          <div class="bar-track" id="track" data-align="left"></div>
+          <div class="bar-track" id="track" data-align="left">
+            <div class="chip" id="chip"><div class="c">…+1</div></div>
+          </div>
         </div>
       </div>
     </div>
@@ -278,6 +313,7 @@
           <button class="act" onclick="InfoBar.show(3)">show(3 图标)</button>
           <button class="act" onclick="InfoBar.show(5)">show(5 图标)</button>
           <button class="act" onclick="InfoBar.show(8)">show(8 图标)</button>
+          <button class="act" onclick="InfoBar.show(14)">show(14 图标)</button>
           <button class="act danger" onclick="InfoBar.delete()">delete()</button>
         </div>
         <div class="inline" style="margin-top:10px">
@@ -287,7 +323,8 @@
         </div>
         <div class="hint">
           文字挂在图标<b>后面</b>：出现在目标图标与下一个图标之间，后面的图标整体向右让位；<br>
-          时间到后文字上移离场、宽度收回，图标再滑回原位。同一图标再次调用会原地换字（新旧交替）。
+          时间到后文字上移离场、宽度收回，图标再滑回原位。同一图标再次调用会原地换字（新旧交替）。<br>
+          <b>放不下时自动折叠</b>：保留队首连续图标 + 本次文字挂靠的那个图标，其余收成 <code>…+N</code>；文字收走后被折叠的图标会自己展开回来。
         </div>
       </div>
     </div>
@@ -312,6 +349,7 @@
         <div class="row"><label>对齐</label><div class="seg" id="alignSeg" style="flex:1 1 auto"><button class="on" data-v="left">左对齐</button><button data-v="right">右对齐</button></div></div>
         <div class="row"><label>最小宽度</label><input type="range" id="minw" min="120" max="420" value="240"><span class="val" id="minwV">240</span></div>
         <div class="row"><label>距底边</label><input type="range" id="bm" min="0" max="60" value="16"><span class="val" id="bmV">16</span></div>
+        <div class="row"><label class="chk" style="flex:1 1 auto"><input type="checkbox" id="collapse" checked> 放不下时自动折叠 …+N</label></div>
       </div>
     </div>
 
@@ -341,6 +379,7 @@
    常量
    ========================================================================== */
 const FONT = '600 13px system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif';
+const CHIP_FONT = '700 10px system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif';
 const ITEM_H = 15;
 
 const CONFIG = {
@@ -355,17 +394,25 @@ const CONFIG = {
   enterDur: 240,
   exitDur: 260,
   textDur: 260,
-  widthDur: 260
+  widthDur: 260,
+  collapse: true,      // 允许折叠：放不下时收成 …+N
+  sideMargin: 4,       // 条与舞台左右的最小留白
+  gap: 6,              // 图标间距
+  padX: 7,             // 轨道左内边距
+  padR: 7,             // 轨道右内边距
+  accentW: 4
 };
 
 const root = document.documentElement;
 const barEl = document.getElementById('bar');
 const trackEl = document.getElementById('track');
+const chipEl = document.getElementById('chip');
 const logEl = document.getElementById('log');
 const apiDoc = document.getElementById('apiDoc');
 
 const ctx = document.createElement('canvas').getContext('2d');
 function measure(s) { ctx.font = FONT; return ctx.measureText(s).width; }
+function measureChipText(s) { ctx.font = CHIP_FONT; return ctx.measureText(s).width; }
 </script>
 
 <script>
@@ -390,6 +437,8 @@ const InfoBar = {
   lastIndex: 0,      // 最近一次 showText 的图标下标
   text: null,        // { index, text, el, timer }
   iconEls: new Map(),
+  chipHidden: 0,     // 当前被折叠掉的图标数
+  chipWidth: 0,
 
   /* ---------------- 生命周期 ---------------- */
 
@@ -400,6 +449,7 @@ const InfoBar = {
     if (accent) CONFIG.accent = accent;
     syncControls();
     applyStyle();
+    this.layout();
     this.log('init', `anchor=${CONFIG.anchor} minW=${CONFIG.minWidth} align=${CONFIG.align}`);
     return this;
   },
@@ -425,6 +475,7 @@ const InfoBar = {
       this.log('show', `${n} 个图标 · 替换`, 'k');
     }
     applyStyle();
+    this.layout();
   },
 
   /* ---------------- 核心：在某图标后显示一小会文字 ---------------- */
@@ -447,7 +498,9 @@ const InfoBar = {
       // 同一图标：原地换字（旧字上移、新字自下升入），并重置计时
       this.swapText(this.text.el, String(text));
       this.text.text = String(text);
+      this.text.needW = Math.ceil(measure(String(text))) + 3;
       this.restartTimer(ms);
+      this.layout();
       this.log('showText', `[${index}] 原地换字 "${text}"`, 'k');
       return;
     }
@@ -463,11 +516,16 @@ const InfoBar = {
       trackEl.appendChild(el);
     }
 
-    // 先以宽度 0 入列，再在下一帧展开 —— 后面的图标会被自然推开
+    this.text = {
+      index, text: String(text), el, timer: null,
+      needW: Math.ceil(measure(String(text))) + 3
+    };
+
+    // 先按「文字需要多宽」重排（可能触发折叠），再展开宽度
+    this.layout();
     void el.offsetWidth;
     el.classList.add('open');
 
-    this.text = { index, text: String(text), el, timer: null };
     this.restartTimer(ms);
     this.log('showText', `[${index}] 显示 "${text}" · ${ms}ms`, 'k');
   },
@@ -482,7 +540,13 @@ const InfoBar = {
     const el = cur.el;
     if (!el) return;
 
-    if (instant) { el.remove(); this.log('clearText', '立即移除', 'w'); this.unhighlight(); return; }
+    if (instant) {
+      el.remove();
+      this.unhighlight();
+      this.layout();
+      this.log('clearText', '立即移除', 'w');
+      return;
+    }
 
     el.classList.remove('open');
     // 宽度收回的同时旧字上移离场
@@ -490,6 +554,8 @@ const InfoBar = {
     if (span) span.classList.add('t-out');
     setTimeout(() => el.remove(), Math.max(CONFIG.widthDur, CONFIG.textDur) + 80);
     this.unhighlight();
+    // 文字收窄 → 腾出空间 → 折叠图标自动展开
+    this.layout();
     this.log('clearText', '上移离场 + 宽度收回', 'w');
   },
 
@@ -499,6 +565,145 @@ const InfoBar = {
     this.text.timer = setTimeout(() => {
       this.clearText(false);
     }, ms);
+  },
+
+  /* ---------------- 自动折叠 ---------------- */
+
+  /** 开关自动折叠 */
+  collapse(on) {
+    CONFIG.collapse = on !== false;
+    const box = document.getElementById('collapse');
+    if (box) box.checked = CONFIG.collapse;
+    this.layout();
+    this.log('collapse', CONFIG.collapse ? '开启 …+N 折叠' : '关闭折叠（超宽由 overflow 裁剪）', 'k');
+    return this;
+  },
+
+  /** 单条 …+N 占位符的宽度（含左右内边距） */
+  measureChip(n) {
+    return Math.ceil(measureChipText('…+' + n)) + 8;
+  },
+
+  /** 轨道里真正能用来放东西的宽度 */
+  innerAvail() {
+    const stage = document.getElementById('stage');
+    const avail = stage.clientWidth - CONFIG.sideMargin * 2;
+    return avail - CONFIG.accentW - CONFIG.padX - CONFIG.padR;
+  },
+
+  /**
+   * 排版：决定露出前几个图标、要不要在末尾出 …+N。
+   *
+   * 不变式 —— 可见集永远是「连续前缀 0..k」，…+N 永远在末尾。
+   * 这样 …+N 的语义唯一且诚实：「后面还有 N 个」。若允许中间插一个 …+N
+   * 去代表不连续的隐藏集，计数就会和视觉对不上（隐藏 4 个却写 +6）。
+   *
+   * k 的下界是文字挂靠的图标：文字必须可见，所以锚点之前一律露出。
+   */
+  layout() {
+    const n = this.icons.length;
+    if (!n) { this.chipHidden = 0; this.applyList(0, 0, 0, 0); return; }
+
+    const avail = this.innerAvail();
+    const widths = this.icons.map(ic => Math.round(ITEM_H * (ic.aspect || 1)));
+    const textW = this.text ? (this.text.needW || 0) : 0;
+    const anchor = this.text ? this.text.index : Math.min(this.lastIndex, n - 1);
+
+    const prefixW = k => {
+      let w = 0;
+      for (let i = 0; i <= k; i++) w += widths[i];
+      return w;
+    };
+    const gaps = count => CONFIG.gap * Math.max(0, count - 1);
+
+    // 给定 k，算出「图标前缀 + …+N + 文字」占掉多少后还剩多少可给文字
+    const roomAt = k => {
+      const hidden = n - 1 - k;
+      const chipW = hidden > 0 ? this.measureChip(hidden) : 0;
+      const items = (k + 1) + (hidden > 0 ? 1 : 0) + (textW ? 1 : 0);
+      return { room: avail - prefixW(k) - chipW - gaps(items), chipW, hidden };
+    };
+
+    /* 三档优先级，逐档放宽：
+       ① 文字完整显示 —— 在这个前提下尽量多露图标（k 从大到小）
+       ② 文字放不全 —— 改为优先给文字腾地方，宁可多折叠（k 从小到大）
+       ③ 连最小可读宽度都放不下 —— 丢掉文字，只保证图标与折叠 */
+    const MIN_TEXT = 56;
+    let chosen = null;
+
+    if (textW) {
+      for (let k = n - 1; k >= anchor && !chosen; k--) {
+        const r = roomAt(k);
+        if (!CONFIG.collapse && r.hidden > 0) continue;
+        if (r.room >= textW) chosen = { k, ...r, w: textW };
+      }
+      for (let k = anchor; k <= n - 1 && !chosen; k++) {
+        const r = roomAt(k);
+        if (!CONFIG.collapse && r.hidden > 0) continue;
+        if (r.room >= MIN_TEXT) chosen = { k, ...r, w: Math.min(textW, r.room) };
+      }
+      for (let k = n - 1; k >= anchor && !chosen; k--) {
+        const r = roomAt(k);
+        if (!CONFIG.collapse && r.hidden > 0) continue;
+        chosen = { k, ...r, w: 0 };
+      }
+    } else {
+      for (let k = n - 1; k >= anchor && !chosen; k--) {
+        const r = roomAt(k);
+        if (!CONFIG.collapse && r.hidden > 0) continue;
+        if (r.room >= 0) chosen = { k, ...r, w: 0 };
+      }
+    }
+
+    if (chosen) {
+      this.chipHidden = chosen.hidden;
+      this.applyList(chosen.k, chosen.hidden, chosen.chipW, chosen.w, avail);
+      return;
+    }
+
+    // 完全放不下（连一个图标都超宽）：全露靠 overflow 裁剪
+    this.chipHidden = 0;
+    this.applyList(n - 1, 0, 0, 0, avail);
+  },
+
+  /** 把「前缀 0..k + 末尾 …+N + 文字宽 textAvail」落到 DOM 上 */
+  applyList(k, hidden, chipW, textAvail, avail) {
+    const widths = this.icons.map(ic => Math.round(ITEM_H * (ic.aspect || 1)));
+
+    this.icons.forEach((ic, i) => {
+      const el = this.iconEls.get(ic.id);
+      if (!el) return;
+      const on = i <= k;
+      el.style.width = (on ? widths[i] : 0) + 'px';
+      el.style.marginLeft = on && i !== 0 ? CONFIG.gap + 'px' : '0px';
+      el.style.opacity = on ? '1' : '0';
+      el.style.pointerEvents = on ? '' : 'none';
+    });
+
+    // …+N 恒定在末尾
+    if (hidden > 0) {
+      chipEl.querySelector('.c').textContent = '…+' + hidden;
+      chipEl.style.width = chipW + 'px';
+      chipEl.style.marginLeft = CONFIG.gap + 'px';
+    } else {
+      chipEl.style.width = '0px';
+      chipEl.style.marginLeft = '0px';
+    }
+    trackEl.appendChild(chipEl);
+    this.chipWidth = hidden > 0 ? chipW : 0;
+
+    // 文字宽度由 layout() 算好后传入（textAvail），这里只负责落值
+    if (this.text && this.text.el) {
+      const w = Math.max(0, textAvail || 0);
+      const clipped = (this.text.needW || 0) > w + 0.5;
+      this.text.el.style.setProperty('--txt-w', Math.round(w) + 'px');
+      this.text.el.classList.toggle('clip', clipped);
+      this.text.clipped = clipped;
+      this.text.el.style.display = w > 0 ? '' : 'none';
+      this.text.el.querySelectorAll('.t').forEach(s => {
+        s.style.textOverflow = clipped ? 'ellipsis' : '';
+      });
+    }
   },
 
   delete() {
@@ -616,6 +821,8 @@ function applyStyle() {
   root.style.setProperty('--t-exit-dur', CONFIG.exitDur + 'ms');
   root.style.setProperty('--t-text', CONFIG.textDur + 'ms');
   root.style.setProperty('--t-width', CONFIG.widthDur + 'ms');
+  root.style.setProperty('--gap', CONFIG.gap + 'px');
+  if (typeof InfoBar !== 'undefined') InfoBar.layout();
 }
 
 function syncControls() {
@@ -695,6 +902,12 @@ document.getElementById('guide').addEventListener('change', e => {
   document.body.classList.toggle('show-guide', e.target.checked);
 });
 
+document.getElementById('collapse').addEventListener('change', e => {
+  CONFIG.collapse = e.target.checked;
+  InfoBar.layout();
+  InfoBar.log('config', 'collapse=' + CONFIG.collapse);
+});
+
 ['#4da3ff', '#5ddc8a', '#ffcc4d', '#ff7a7a', '#c084fc', '#e2e8f0'].forEach((c, i) => {
   const d = document.createElement('div');
   d.className = 'sw' + (i === 0 ? ' on' : '');
@@ -730,8 +943,12 @@ bar.<span class="fn">showText</span>(<span class="st">1</span>, <span class="st"
 bar.<span class="fn">clearText</span>();                      <span class="cm">// 不等计时，立刻复原</span>
 bar.<span class="fn">delete</span>();                         <span class="cm">// 整条向下沉出</span>
 
+<span class="cm">// ===== 自动折叠（本版已启用） =====</span>
+bar.<span class="fn">collapse</span>(<span class="kw">${CONFIG.collapse}</span>);              <span class="cm">// 放不下就收成 …+N，默认开</span>
+<span class="cm">// 规则：露出的是连续前缀 0..k，…+N 恒在行尾，语义就是「后面还有 N 个」；</span>
+<span class="cm">//      k 不低于文字挂靠的图标（文字必须可见）；文字收走后折叠会自动展开。</span>
+
 <span class="cm">// ===== 以下暂时注释掉 =====</span>
-<span class="off">// bar.setCollapse(true);          // 允许折叠 → …+N</span>
 <span class="off">// bar.refresh();                  // 重新测量 / 重算</span>
 <span class="off">// bar.change(1, "新内容");         // 替换第 i 项（可传列表）</span>
 <span class="off">// bar.pop(-1);                    // 删最后一项</span>
@@ -748,6 +965,20 @@ enterDelay=<span class="st">${CONFIG.enterDelay}</span>ms enterDur=<span class="
 applyStyle();
 renderApiDoc();
 setInterval(renderApiDoc, 400);   // 参数变化时同步（轻量，不用事件挂满）
+
+// 舞台尺寸变化（窗口缩放 / GUI Scale 变化）必须重新排版，
+// 否则折叠判定还停在旧宽度上，会出现「明明放不下却全露」。
+if (typeof ResizeObserver !== 'undefined') {
+  let lastW = 0;
+  new ResizeObserver(() => {
+    const w = document.getElementById('stage').clientWidth;
+    if (w === lastW) return;
+    lastW = w;
+    InfoBar.layout();
+  }).observe(document.getElementById('stage'));
+}
+window.addEventListener('resize', () => InfoBar.layout());
+
 InfoBar.log('ready', 'showText 预览就绪');
 </script>
 

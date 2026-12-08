@@ -43,3 +43,6 @@ hs_err_*.log
 replay_*.log
 *.hprof
 *.jfr
+
+# 预览校验产物（截图 / 临时 profile）
+doc/_frames/
