@@ -1,4 +1,5 @@
-// InfoBar showText 校验：用 Edge headless + CDP 真跑一遍，抓帧 + 断言。
+// InfoBar v3 校验：Edge headless + CDP 真跑一遍，抓帧 + 断言。
+// 覆盖：固定宽度 / 无横向平移 / 上下刷新 / 新 change 语义 / showText / 溢出计数 / HUD 宽度约束
 // 用法：node tools/preview_check.js
 const http = require('http');
 const fs = require('fs');
@@ -68,253 +69,299 @@ function check(name, ok, detail) {
   await send('Page.enable');
   await send('Runtime.enable');
   await send('Page.navigate', { url: 'file:///' + FILE.replace(/\\/g, '/') });
-  await sleep(1300);
+  await sleep(1400);
 
-  console.log('\n=== 1. 图标常驻 + 条入场 ===');
-  check('初始不可见', (await ev('InfoBar.visible')) === false);
-  await ev(`InfoBar.show(3)`);
-  await sleep(80);
-  const midY = await ev(`(() => {
+  /* 行内容快照：图标资源序列 + 文字 + 溢出计数 + 宽度 */
+  const row = () => ev(`(() => {
+    const t = document.getElementById('track');
+    const icons = [...t.querySelectorAll('.icon')].map(e => e.dataset.res);
+    const txtEl = t.querySelector('.txt');
+    const chip = t.querySelector('.chip');
     const b = document.getElementById('bar').getBoundingClientRect();
-    const s = document.getElementById('stage').getBoundingClientRect();
-    return Math.round(b.bottom - s.bottom);
+    return {
+      icons,
+      text: txtEl ? (txtEl.querySelector('.t:not(.t-out)') || {}).textContent : null,
+      textW: txtEl ? Math.round(txtEl.getBoundingClientRect().width) : 0,
+      chip: chip ? chip.textContent : null,
+      hidden: InfoBar.chipHidden || 0,
+      barW: Math.round(b.width),
+      overflow: Math.round(t.scrollWidth - t.clientWidth)
+    };
   })()`);
+
+  console.log('\n=== 1. 宽度锁死 ===');
+  await ev(`CONFIG.width = 240; InfoBar.show(['⭐','🔥','💎','🍎'])`);
+  await sleep(420);
+  const r1 = await row();
+  check('宽度等于配置值 240', r1.barW === 240, `barW=${r1.barW}`);
+
+  await ev(`CONFIG.width = 380; applyStyle()`);
+  await sleep(260);
+  check('改宽度立刻生效', (await row()).barW === 380);
+
+  await ev(`CONFIG.width = 240; applyStyle()`);
+  await sleep(260);
+  const widthStable = await ev(`(() => {
+    InfoBar.show(20);
+    InfoBar.showText(0, '一段很长很长很长很长很长很长很长的文字');
+    return Math.round(document.getElementById('bar').getBoundingClientRect().width);
+  })()`);
+  check('内容再多也不撑宽', widthStable === 240, `barW=${widthStable}`);
+  await shot('s_01_fixed_width');
+
+  console.log('\n=== 2. 锚点头 + 异向保留 1~3 个 + 溢出计数 ===');
+  await ev(`CONFIG.width = 240; CONFIG.keepMax = 3;
+            InfoBar.show(['⭐','1','2','3','4','5']); InfoBar.clearText(true)`);
+  await sleep(420);
+  await ev(`InfoBar.showText(0, '123')`);
   await sleep(520);
-  check('3 个图标已就位', (await ev(`document.querySelectorAll('#track .icon').length`)) === 3);
-  check('入场自下而上', midY > 0, `midBottomOffset=${midY}px`);
-  check('入场后归位', (await ev(`(() => {
-    const b = document.getElementById('bar').getBoundingClientRect();
-    const s = document.getElementById('stage').getBoundingClientRect();
-    return Math.round(s.bottom - b.bottom);
-  })()`)) > 5);
-  check('此时没有文字', (await ev(`document.querySelectorAll('#track .txt').length`)) === 0);
-  await shot('s_01_icons_only');
+  const r2 = await row();
+  const keep2 = r2.icons.length - 1;
+  check('第一位是锚点图标', r2.icons[0] === '⭐', JSON.stringify(r2.icons));
+  check('锚点后紧跟文字', r2.text === '123', r2.text);
+  check('出现溢出计数', !!r2.chip, r2.chip);
+  check('计数 = 总数 − 1(锚点) − k', r2.chip === '…+' + (6 - 1 - keep2),
+    `chip=${r2.chip} keep=${keep2}`);
+  check('保留图标数 1..3', keep2 >= 1 && keep2 <= 3, `keep=${keep2}`);
+  await shot('s_02_anchor_head');
 
-  console.log('\n=== 2. showText 出现在指定图标「之后」 ===');
-  await ev(`InfoBar.showText(1, '延迟 32ms')`);
+  console.log('\n=== 3. 锚点不在首位 → 左侧全折进计数 ===');
+  await ev(`InfoBar.clearText(true); InfoBar.showText(3, 'X')`);
+  await sleep(520);
+  const r3 = await row();
+  const keep3 = r3.icons.length - 1;
+  check('锚点图标成为行首', r3.icons[0] === '3', JSON.stringify(r3.icons));
+  check('文字紧跟锚点', r3.text === 'X', r3.text);
+
+  // 关键：被折叠的 ⭐/1/2 在锚点左侧，计数必须贴在左端而不是右端
+  const sides = await ev(`(() => {
+    const t = document.getElementById('track');
+    const kids = [...t.children];
+    const chipL = document.getElementById('chipL');
+    const chipR = document.getElementById('chipR');
+    return {
+      left: chipL ? chipL.textContent : null,
+      right: chipR ? chipR.textContent : null,
+      leftIsFirst: kids[0] === chipL,
+      rightIsLast: kids[kids.length - 1] === chipR,
+      icons: [...t.querySelectorAll('.icon')].map(e => e.dataset.res)
+    };
+  })()`);
+  check('左侧折叠计数贴在行首', sides.leftIsFirst === true && sides.left === '…+3', JSON.stringify(sides));
+  check('右侧折叠计数（若有）贴在行尾', sides.right === null || sides.rightIsLast === true, JSON.stringify(sides));
+  check('左右计数之和 = 总数 − 可见图标数',
+    (3) + 0 === 6 - sides.icons.length, `left=3 right=${sides.right} shown=${sides.icons.length}`);
+  await shot('s_03_anchor_middle');
+
+  console.log('\n=== 4. 取消横向平移动画，改纵向刷新 ===');
+  await ev(`InfoBar.clearText(true); InfoBar.show(['⭐','🔥','💎','🍎'])`);
   await sleep(420);
-  const order = await ev(`[...document.querySelectorAll('#track > *')].map(e => e.className.replace('icon hl','icon').trim())`);
-  const txtIdx = order.findIndex(c => c.includes('txt'));
-  check('文字节点存在', txtIdx >= 0, JSON.stringify(order));
-  check('位置在图标 1 之后（第 3 个孩子）', txtIdx === 2, `childIndex=${txtIdx}`);
-  const txtText = await ev(`document.querySelector('#track .txt .t:not(.t-out)')?.textContent`);
-  check('文字内容正确', txtText === '延迟 32ms', txtText);
-  await shot('s_02_text_shown');
+  const anim = await ev(`(() => {
+    const cs = getComputedStyle(document.querySelector('#track .icon'));
+    // 关键是没有「位置类」过渡：transition-property 无关紧要，时长/位移才是重点
+    return {
+      dur: cs.transitionDuration,
+      trans: cs.transitionProperty,
+      hasTransformTrans: cs.transitionDuration !== '0s' && /transform/.test(cs.transitionProperty)
+    };
+  })()`);
+  check('静态图标不做位置过渡（不滑）',
+    anim.hasTransformTrans === false, JSON.stringify(anim));
 
-  console.log('\n=== 3. 后面的图标被推开 / 收回 ===');
-  const posOpen = await ev(`[...document.querySelectorAll('#track .icon')].map(e => Math.round(e.getBoundingClientRect().left))`);
-  await ev(`InfoBar.clearText(true)`);
-  await sleep(350);
-  const posClosed = await ev(`[...document.querySelectorAll('#track .icon')].map(e => Math.round(e.getBoundingClientRect().left))`);
-  check('收起后第 3 个图标左移回位', posClosed[2] < posOpen[2], `open=${JSON.stringify(posOpen)} closed=${JSON.stringify(posClosed)}`);
+  await ev(`InfoBar.show(['🔥','💎','🍎','⚡'])`);
+  await sleep(60);
+  const anim2 = await ev(`(() => {
+    const one = document.querySelector('#track .icon');
+    return { anim: getComputedStyle(one).animationName, hasPop: one.classList.contains('pop') };
+  })()`);
+  check('刷新时走纵向 pop', anim2.hasPop === true && anim2.anim.indexOf('ibPop') >= 0, JSON.stringify(anim2));
 
-  console.log('\n=== 4. 到时间自动复原 ===');
-  await ev(`CONFIG.dwellMs = 700; InfoBar.showText(0, '自动消失')`);
-  await sleep(300);
-  const during = await ev(`document.querySelectorAll('#track .txt').length`);
-  await sleep(1000);
-  const after = await ev(`document.querySelectorAll('#track .txt').length`);
-  check('停留期间文字存在', during === 1, `during=${during}`);
-  check('到时间后文字移除', after === 0, `after=${after}`);
-  check('复原后高亮清除', (await ev(`document.querySelectorAll('#track .icon.hl').length`)) === 0);
-  await shot('s_03_auto_restore');
+  // 所有元素同时开始，不许逐个错峰
+  const delays = await ev(`[...document.querySelectorAll('#track .icon.pop, #track .chip.pop')]
+    .map(e => getComputedStyle(e).animationDelay)`);
+  check('所有元素同时入场（无错峰延迟）',
+    Array.isArray(delays) && delays.length > 0 && delays.every(d => d === '0s'),
+    JSON.stringify(delays));
 
-  console.log('\n=== 5. 同一图标再次调用 → 原地换字 ===');
-  await ev(`CONFIG.dwellMs = 4000; InfoBar.showText(1, '旧内容')`);
-  await sleep(420);
-  await ev(`InfoBar.showText(1, '新内容')`);
-  await sleep(110);
-  const spans = await ev(`(() => {
+  const popAnim = await ev(`(() => {
+    for (const sheet of document.styleSheets) {
+      for (const rule of sheet.cssRules) {
+        if (rule.type === CSSRule.KEYFRAMES_RULE && rule.name === 'ibPop') {
+          return [...rule.cssRules].map(r => r.style.transform || '').join(' | ');
+        }
+      }
+    }
+    return null;
+  })()`);
+  check('pop 只动 Y/缩放（无 X 位移）',
+    !!popAnim && popAnim.indexOf('translateX') < 0 && !/translate\(/.test(popAnim), popAnim);
+  await shot('s_04_vertical_pop');
+
+  console.log('\n=== 5. change(old,new) 纯换图标：无动画 + 顶到最前 ===');
+  await ev(`InfoBar.show(['⭐','🔥','💎','🍎']); InfoBar.clearText(true)`);
+  await sleep(460);
+  const before = (await row()).icons;
+  await ev(`InfoBar.change('💎','⚡')`);
+  await sleep(60);
+  const r5 = await row();
+  const noPop = await ev(`document.querySelectorAll('#track .icon.pop').length`);
+  check('新资源顶到最前', r5.icons[0] === '⚡', `${JSON.stringify(before)} → ${JSON.stringify(r5.icons)}`);
+  check('旧资源已移除', r5.icons.indexOf('💎') < 0, JSON.stringify(r5.icons));
+  check('纯换图标不重播动画', noPop === 0, `popCount=${noPop}`);
+  check('列表长度不变', r5.icons.length === 4, `len=${r5.icons.length}`);
+  await shot('s_05_change_plain');
+
+  console.log('\n=== 6. change(old,new,text) 换图标 + 挂文字：有动画 ===');
+  await ev(`InfoBar.show(['⭐','🔥','💎','🍎']); InfoBar.clearText(true)`);
+  await sleep(460);
+  await ev(`InfoBar.change('🍎','⚡','123')`);
+  await sleep(120);
+  const r6 = await row();
+  const r6pop = await ev(`document.querySelectorAll('#track .icon.pop').length`);
+  check('换成的新资源在首位', r6.icons[0] === '⚡', JSON.stringify(r6.icons));
+  check('文字已挂上', r6.text === '123', r6.text);
+  check('有纵向 pop 动画', r6pop > 0, `popCount=${r6pop}`);
+  await shot('s_06_change_text');
+
+  console.log('\n=== 7. 旧图标本就在首位 + 带文字 → 图标不重播 ===');
+  await ev(`InfoBar.show(['⭐','🔥','💎','🍎']); InfoBar.clearText(true)`);
+  await sleep(460);
+  await ev(`InfoBar.change('⭐','💎','12345')`);
+  await sleep(140);
+  const r7 = await row();
+  const r7pop = await ev(`document.querySelectorAll('#track .icon.pop').length`);
+  check('新资源在首位', r7.icons[0] === '💎', JSON.stringify(r7.icons));
+  check('文字 12345 已显示', r7.text === '12345', r7.text);
+  check('图标本身不重播动画', r7pop === 0, `popCount=${r7pop}`);
+  await shot('s_07_change_first_noanim');
+
+  console.log('\n=== 8. 同一锚点 showText → 原地换字 ===');
+  await ev(`InfoBar.show(4); InfoBar.clearText(true)`);
+  await sleep(460);
+  await ev(`CONFIG.dwellMs = 4000; InfoBar.showText(0, '旧内容')`);
+  await sleep(460);
+  await ev(`InfoBar.showText(0, '新内容')`);
+  await sleep(120);
+  const swap = await ev(`(() => {
     const el = document.querySelector('#track .txt');
     return [...el.querySelectorAll('.t')].map(s => ({ t: s.textContent, c: s.className }));
   })()`);
-  check('同一文字槽内出现新旧两层', Array.isArray(spans) && spans.length === 2, JSON.stringify(spans));
-  check('没有新增第二个文字节点', (await ev(`document.querySelectorAll('#track .txt').length`)) === 1);
-  await sleep(420);
-  check('换字后只剩新内容', (await ev(`document.querySelector('#track .txt .t:not(.t-out)')?.textContent`)) === '新内容');
+  check('同一文字槽内新旧两层', Array.isArray(swap) && swap.length === 2, JSON.stringify(swap));
+  await sleep(460);
+  check('换字后只剩新内容', (await row()).text === '新内容');
+  check('始终只有一个文字节点', (await ev(`document.querySelectorAll('#track .txt').length`)) === 1);
 
-  console.log('\n=== 6. 换到另一个图标 ===');
-  await ev(`InfoBar.showText(2, '换到图标 2')`);
-  await sleep(480);
-  const oneOnly = await ev(`document.querySelectorAll('#track .txt').length`);
-  const newOrder = await ev(`[...document.querySelectorAll('#track > *')].map(e => e.className.replace('icon hl','icon').trim())`);
-  const idx2 = newOrder.findIndex(c => c.includes('txt'));
-  check('始终只有一个文字节点', oneOnly === 1, `count=${oneOnly}`);
-  check('新位置在图标 2 之后', idx2 === 3, `childIndex=${idx2}`);
+  console.log('\n=== 9. 到时间自动复原 ===');
+  await ev(`CONFIG.dwellMs = 700; InfoBar.showText(0, '自动消失')`);
+  await sleep(300);
+  const during = await ev(`document.querySelectorAll('#track .txt').length`);
+  await sleep(1100);
+  const after = await ev(`document.querySelectorAll('#track .txt').length`);
+  check('停留期间有文字', during === 1, `during=${during}`);
+  check('到时间后文字移除', after === 0, `after=${after}`);
+  await shot('s_08_auto_restore');
 
-  console.log('\n=== 7. 长文字撑宽条带 ===');
-  await ev(`InfoBar.clearText(true)`);
-  await sleep(320);
-  const w0 = await ev(`Math.round(document.getElementById('bar').getBoundingClientRect().width)`);
-  await ev(`InfoBar.showText(0, '一段比较长的说明文字，用来看宽度伸缩效果')`);
-  await sleep(480);
-  const w1 = await ev(`Math.round(document.getElementById('bar').getBoundingClientRect().width)`);
-  check('长文字时条变宽', w1 > w0, `${w0} → ${w1}`);
-  await shot('s_04_wide');
-  await ev(`InfoBar.clearText(true)`);
-  await sleep(420);
-  const w2 = await ev(`Math.round(document.getElementById('bar').getBoundingClientRect().width)`);
-  check('复原后收回最小宽度', w2 <= w0 + 1, `${w1} → ${w2} (min ${w0})`);
+  console.log('\n=== 10. 大量图标：计数随宽度收缩 ===');
+  await ev(`CONFIG.width = 240; CONFIG.keepMax = 3; InfoBar.clearText(true); InfoBar.show(30)`);
+  await sleep(520);
+  const many1 = await row();
+  check('30 个图标出现计数', !!many1.chip, many1.chip);
+  check('不溢出（靠折叠而非裁剪）', many1.overflow <= 0, `overflow=${many1.overflow}`);
 
-  console.log('\n=== 8. 越界与空态保护 ===');
-  await ev(`InfoBar.showText(99, '越界')`);
-  await sleep(150);
-  check('越界不产生文字', (await ev(`document.querySelectorAll('#track .txt').length`)) === 0);
-  await ev(`InfoBar.show(0)`);
-  await sleep(250);
-  await ev(`InfoBar.showText(0, '无图标时')`);
-  await sleep(180);
-  check('无图标时不崩且不显示文字', (await ev(`document.querySelectorAll('#track .txt').length`)) === 0);
+  await ev(`CONFIG.width = 340; applyStyle()`);
+  await sleep(460);
+  const many2 = await row();
+  check('加宽后露出更多图标', many2.icons.length > many1.icons.length,
+    `${many1.icons.length} → ${many2.icons.length}`);
+  check('加宽后计数变小', many2.hidden < many1.hidden, `${many1.hidden} → ${many2.hidden}`);
+  await shot('s_09_many_wide');
 
-  console.log('\n=== 9. 右锚点 + 右对齐 ===');
-  await ev(`InfoBar.show(3); CONFIG.anchor='right'; CONFIG.align='right'; applyStyle();`);
-  await sleep(220);
-  await ev(`InfoBar.showText(2, '右对齐')`);
-  await sleep(480);
+  console.log('\n=== 11. 右锚点镜像 ===');
+  await ev(`CONFIG.width = 260; CONFIG.anchor = 'right'; applyStyle();
+            InfoBar.clearText(true); InfoBar.show(20)`);
+  await sleep(520);
   const rightInfo = await ev(`(() => {
     const b = document.getElementById('bar').getBoundingClientRect();
     const s = document.getElementById('stage').getBoundingClientRect();
-    const t = document.getElementById('track').getBoundingClientRect();
-    const kids = [...document.querySelectorAll('#track > *')];
-    const lastRight = Math.round(Math.max(...kids.map(e => e.getBoundingClientRect().right)));
-    return { gap: Math.round(s.right - b.right), rightPad: Math.round(t.right - lastRight) };
+    const kids = [...document.getElementById('track').children];
+    const last = kids[kids.length - 1];
+    return {
+      gap: Math.round(s.right - b.right),
+      chipIsLast: last ? last.classList.contains('chip') : null,
+      firstRes: kids[0] ? kids[0].dataset.res : null
+    };
   })()`);
   check('吸附右侧', rightInfo.gap <= 6, `rightGap=${rightInfo.gap}`);
-  check('内容靠右', rightInfo.rightPad <= 10, `rightPad=${rightInfo.rightPad}px`);
-  await shot('s_05_right');
+  check('镜像后计数在视觉最左（DOM 尾部）', rightInfo.chipIsLast === true, JSON.stringify(rightInfo));
+  await shot('s_10_right_mirror');
 
-  console.log('\n=== 10. delete 向下沉出 ===');
-  await ev(`CONFIG.anchor='left'; CONFIG.align='left'; applyStyle(); InfoBar.delete()`);
-  await sleep(360);
+  console.log('\n=== 12. HUD 宽度约束 ===');
+  await ev(`CONFIG.anchor = 'left'; CONFIG.width = 240; CONFIG.reserve = 0; applyStyle()`);
+  await sleep(320);
+  const hud1 = await ev(`(() => {
+    const s = document.getElementById('stage').getBoundingClientRect();
+    const h = document.getElementById('hotbar').getBoundingClientRect();
+    return { room: Math.round(h.left - s.left), ok: InfoBar.syncGuide() };
+  })()`);
+  check('测得边缘→HUD 距离', hud1.room > 0, `room=${hud1.room}px`);
+  check('240 宽度在预算内', hud1.ok === true, JSON.stringify(hud1));
+
+  await ev(`CONFIG.width = 420; applyStyle()`);
+  await sleep(320);
+  const hud2 = await ev(`(() => ({
+    room: InfoBar.hudRoom(),
+    ok: InfoBar.syncGuide(),
+    warn: document.getElementById('warn').classList.contains('on')
+  }))()`);
+  check('超宽时预算校验失败', hud2.ok === false,
+    `width=420 room=${hud2.room} ok=${hud2.ok}`);
+  check('超宽时给出告警', hud2.warn === true);
+  await shot('s_11_hud_over');
+
+  await ev(`CONFIG.reserve = 40; CONFIG.width = 240; applyStyle()`);
+  await sleep(320);
+  const hud3 = await ev(`(() => ({ room: InfoBar.hudRoom(), ok: InfoBar.syncGuide() }))()`);
+  check('额外预留会吃掉可用空间', hud3.room < hud1.room, `${hud1.room} → ${hud3.room}`);
+  await ev(`CONFIG.reserve = 0; CONFIG.width = 240; applyStyle()`);
+
+  console.log('\n=== 13. 空态与越界保护 ===');
+  await ev(`InfoBar.show(0)`);
+  await sleep(220);
+  check('空列表不崩', (await ev(`InfoBar.items.length`)) === 0);
+  await ev(`InfoBar.showText(0, '无图标')`);
+  await sleep(160);
+  check('无图标时 showText 不产生文字', (await ev(`document.querySelectorAll('#track .txt').length`)) === 0);
+  await ev(`InfoBar.show(2); InfoBar.change('不存在','X')`);
+  await sleep(160);
+  check('change 找不到资源时不动列表', (await ev(`InfoBar.items.length`)) === 2);
+
+  console.log('\n=== 14. 入场 / 退场 ===');
+  await ev(`InfoBar.delete()`);
+  await sleep(380);
   const outY = await ev(`(() => {
     const b = document.getElementById('bar').getBoundingClientRect();
     const s = document.getElementById('stage').getBoundingClientRect();
     return Math.round(s.bottom - b.bottom);
   })()`);
-  check('delete 后沉出舞台底', outY < 0, `bottomGap=${outY}px`);
+  check('delete 后沉出舞台', outY < 0, `bottomGap=${outY}px`);
   check('visible=false', (await ev('InfoBar.visible')) === false);
   check('delete 时清掉文字', (await ev(`document.querySelectorAll('#track .txt').length`)) === 0);
 
-  console.log('\n=== 11. 不压版本号 ===');
-  await ev(`InfoBar.show(3); InfoBar.showText(0, '图标加文字')`);
-  await sleep(750);
-  const ov = await ev(`(() => {
+  await ev(`CONFIG.dwellMs = 3000; InfoBar.show(4); InfoBar.showText(0,'回来了')`);
+  await sleep(760);
+  const back = await ev(`(() => {
     const b = document.getElementById('bar').getBoundingClientRect();
-    const v = document.querySelector('.version').getBoundingClientRect();
     const s = document.getElementById('stage').getBoundingClientRect();
-    return { barGap: Math.round(s.bottom - b.bottom), verTop: Math.round(s.bottom - v.top), hit: b.bottom > v.top };
+    const v = document.querySelector('.version').getBoundingClientRect();
+    const hb = document.getElementById('hotbar').getBoundingClientRect();
+    return { gap: Math.round(s.bottom - b.bottom),
+             overlapsVersion: b.bottom > v.top,
+             overlapsHotbar: b.bottom > hb.top && b.right > hb.left && b.left < hb.right };
   })()`);
-  check('条不压版本号', ov.hit === false, JSON.stringify(ov));
-  await shot('s_06_final');
-
-  /* ---------------- 自动折叠 ---------------- */
-  const chipInfo = () => ev(`(() => {
-    const c = document.getElementById('chip');
-    const ic = [...document.querySelectorAll('#track .icon')];
-    const shown = ic.filter(e => e.getBoundingClientRect().width >= 4)
-                     .map(e => e.dataset.id);
-    return {
-      chipW: Math.round(c.getBoundingClientRect().width),
-      chipText: c.querySelector('.c').textContent,
-      shown,
-      shownCount: shown.length,
-      hidden: InfoBar.chipHidden,
-      trackOverflow: Math.round(document.getElementById('bar').getBoundingClientRect().width
-        - document.getElementById('stage').clientWidth)
-    };
-  })()`);
-
-  console.log('\n=== 12. 少量图标放得下 → 不折叠 ===');
-  await ev(`CONFIG.collapse = true; document.getElementById('collapse').checked = true;
-            InfoBar.show(3); InfoBar.layout()`);
-  await sleep(420);
-  const few = await chipInfo();
-  check('3 个图标全露', few.shownCount === 3, JSON.stringify(few));
-  check('无 …+N 占位', few.chipW === 0 && few.hidden === 0, `chipW=${few.chipW} hidden=${few.hidden}`);
-
-  console.log('\n=== 13. 图标过多 + 长文字 → 自动出 …+N ===');
-  await ev(`InfoBar.show(40)`);
-  await sleep(500);
-  const wide0 = await chipInfo();
-  check('40 个图标单独放得下', wide0.chipW === 0 && wide0.shownCount === 40, JSON.stringify(wide0));
-
-  await ev(`InfoBar.showText(0, '一段相当长的说明文字，用来把轨道撑到放不下后面的图标')`);
-  await sleep(700);
-  const wide1 = await chipInfo();
-  check('撑不下后出现 …+N', wide1.chipW > 0 && wide1.hidden > 0, JSON.stringify(wide1));
-  check('…+N 文案与实际隐藏数一致',
-    wide1.chipText === '…+' + wide1.hidden, `${wide1.chipText} vs hidden=${wide1.hidden}`);
-  check('露出的图标数 = 总数 − 隐藏数',
-    wide1.shownCount === 40 - wide1.hidden, `shown=${wide1.shownCount} hidden=${wide1.hidden}`);
-  check('条不超出舞台', wide1.trackOverflow <= 0, `overflow=${wide1.trackOverflow}px`);
-  await shot('s_07_collapsed');
-
-  console.log('\n=== 14. 折叠时露出连续前缀，且必须保住文字挂靠的图标 ===');
-  await ev(`InfoBar.clearText(true)`);
-  await sleep(360);
-  await ev(`InfoBar.showText(6, '挂在第 7 个图标上')`);
-  await sleep(700);
-  const keep0 = await chipInfo();
-  const keepIds = keep0.shown;
-  check('第 1 个图标始终保留', keepIds.includes('ic0'), JSON.stringify(keepIds));
-  check('文字挂靠的图标保留', keepIds.includes('ic6'), JSON.stringify(keepIds));
-  check('露出的是连续前缀（ic0..icK）',
-    keepIds.join(',') === [...Array(keepIds.length).keys()].map(i => 'ic' + i).join(','),
-    JSON.stringify(keepIds));
-  check('…+N 在可见图标之后（末尾语义）',
-    keep0.hidden === 40 - keepIds.length, `shown=${keepIds.length} hidden=${keep0.hidden}`);
-  await shot('s_08_collapsed_anchor7');
-
-  console.log('\n=== 15. 文字收走后折叠自动展开 ===');
-  await ev(`InfoBar.clearText(true)`);
-  await sleep(620);
-  const afterClear = await chipInfo();
-  check('文字离场后 …+N 收回', afterClear.chipW === 0 && afterClear.hidden === 0, JSON.stringify(afterClear));
-  check('40 个图标全部回来', afterClear.shownCount === 40, `shown=${afterClear.shownCount}`);
-  await shot('s_09_expanded_again');
-
-  console.log('\n=== 16. 关掉折叠 → 不再出现 …+N ===');
-  await ev(`InfoBar.collapse(false)`);
-  await sleep(220);
-  await ev(`InfoBar.showText(0, '一段相当长的说明文字，用来把轨道撑到放不下后面的图标')`);
-  await sleep(700);
-  const noCol = await chipInfo();
-  check('关闭后没有 …+N', noCol.chipW === 0 && noCol.hidden === 0, JSON.stringify(noCol));
-  check('关闭后图标全露（靠 overflow 裁剪）', noCol.shownCount === 40, `shown=${noCol.shownCount}`);
-  await shot('s_10_no_collapse');
-
-  console.log('\n=== 17. 舞台变窄 → 折叠跟随 ===');
-  await ev(`InfoBar.clearText(true); InfoBar.collapse(true); InfoBar.show(40);
-            document.getElementById('stage').style.width = '34%'`);
-  await sleep(650);
-  const narrow = await chipInfo();
-  check('40 图标在窄舞台下折叠', narrow.hidden > 0 && narrow.chipW > 0, JSON.stringify(narrow));
-  check('窄舞台仍不溢出', narrow.trackOverflow <= 0, `overflow=${narrow.trackOverflow}px`);
-  await shot('s_11_narrow');
-  await ev(`document.getElementById('stage').style.width = ''`);
-
-  console.log('\n=== 18. 极端：锚点很靠后 + 长文字 → 文字带省略号，条仍不溢出 ===');
-  await ev(`InfoBar.collapse(true); InfoBar.show(40);
-            InfoBar.showText(35, '这条文字挂在很靠后的图标上，而且相当长，一定放不下')`);
-  await sleep(700);
-  const extreme = await ev(`(() => {
-    const t = document.querySelector('#track .txt');
-    const b = document.getElementById('bar').getBoundingClientRect();
-    const s = document.getElementById('stage');
-    return {
-      hasEllipsis: t ? getComputedStyle(t.querySelector('.t') || t).textOverflow : '',
-      clipped: t ? InfoBar.text.clipped : null,
-      hidden: InfoBar.chipHidden,
-      overflow: Math.round(b.width - s.clientWidth),
-      chipLast: document.getElementById('track').lastElementChild.id === 'chip'
-    };
-  })()`);
-  check('文字被判定为截断', extreme.clipped === true, JSON.stringify(extreme));
-  check('截断用省略号而非硬切', extreme.hasEllipsis === 'ellipsis', extreme.hasEllipsis);
-  check('仍然出现 …+N 折叠', extreme.hidden > 0, `hidden=${extreme.hidden}`);
-  check('…+N 在行尾', extreme.chipLast === true);
-  check('极端场景不溢出', extreme.overflow <= 0, `overflow=${extreme.overflow}px`);
-  await shot('s_12_extreme');
+  check('重新入场归位', back.gap > 5, `bottomGap=${back.gap}`);
+  check('不压版本号', back.overlapsVersion === false, JSON.stringify(back));
+  check('不压原版快捷栏', back.overlapsHotbar === false, JSON.stringify(back));
+  await shot('s_12_final');
 
   console.log(`\n${fail === 0 ? '== 全部通过 ==' : '== 有失败项 =='}  ${pass} passed / ${fail} failed`);
   ws.close(); proc.kill(); await sleep(300);

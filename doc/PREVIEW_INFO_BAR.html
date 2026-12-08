@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>InfoBar showText 预览 · Smile's Lib Box</title>
+<title>InfoBar 预览 v3 · 固定宽度 + 上下刷新 · Smile's Lib Box</title>
 <style>
   :root {
     --bg: #0a0e13;
@@ -17,14 +17,14 @@
 
     --bar-a: 0.95;
     --bar-accent: #4da3ff;
-    --bar-bm: 16px;
-    --bar-minw: 240px;
+    --bar-w: 240px;
+    --bar-bm: 12px;
 
-    --t-enter-delay: 130ms;
-    --t-enter-dur: 240ms;
-    --t-exit-dur: 260ms;
-    --t-text: 260ms;
-    --t-width: 260ms;
+    --t-pop: 210ms;
+    --t-text: 240ms;
+    --t-enter-delay: 120ms;
+    --t-enter-dur: 230ms;
+    --t-exit-dur: 240ms;
   }
 
   * { box-sizing: border-box; }
@@ -40,10 +40,11 @@
   h1 { margin: 0 0 2px; font-size: 17px; font-weight: 650; letter-spacing: .2px; }
   .sub { color: var(--muted); font-size: 12.5px; margin-bottom: 16px; line-height: 1.65; }
   .sub code { color: #a8c4dc; }
+  .sub b { color: #cfe0ee; }
 
   .wrap { display: flex; gap: 18px; align-items: flex-start; }
   .left { flex: 1 1 auto; min-width: 0; }
-  .right { width: 340px; flex: 0 0 340px; }
+  .right { width: 336px; flex: 0 0 336px; }
 
   .card { background: linear-gradient(180deg, var(--panel), #10171e); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
   .card + .card { margin-top: 14px; }
@@ -63,38 +64,59 @@
   }
   .pano::after { content: ""; position: absolute; inset: 0; background-image: repeating-linear-gradient(0deg, rgba(255,255,255,.014) 0 1px, transparent 1px 3px); opacity: .5; }
   .logo {
-    position: absolute; left: 50%; top: 34%; transform: translateX(-50%);
+    position: absolute; left: 50%; top: 32%; transform: translateX(-50%);
     font-size: clamp(22px, 4.4vw, 42px); font-weight: 900; letter-spacing: .14em;
     color: #cdd6cb; text-shadow: 0 3px 0 #2b3730, 0 5px 0 #16201b, 0 0 26px rgba(120, 220, 160, .12);
     white-space: nowrap; user-select: none;
-  }
-  .splash {
-    position: absolute; left: 50%; top: 16%; transform: translateX(-8%) rotate(-14deg);
-    font-size: 11px; font-weight: 700; color: #ffe14d; text-shadow: 0 2px 0 #8a6a00; user-select: none;
   }
   .version {
     position: absolute; right: 4px; bottom: 0;
     font-size: 9px; line-height: 1; color: #fff; text-shadow: 1px 1px 0 #000;
     user-select: none; z-index: 20;
   }
-  .vguide {
-    position: absolute; left: 0; right: 0; bottom: 0; height: 9px;
-    border-top: 1px dashed rgba(255, 92, 92, .45);
-    background: rgba(255, 70, 70, .06);
-    display: none; z-index: 19;
+
+  /* 原版 HUD：9 格快捷栏，居中，用来量「屏幕边缘 → HUD」这段距离 */
+  .hotbar {
+    position: absolute; left: 50%; bottom: 6px; transform: translateX(-50%);
+    width: 182px; height: 22px; display: flex; gap: 0;
+    border: 1px solid rgba(255,255,255,.16); background: rgba(0,0,0,.42);
+    border-radius: 2px; z-index: 22;
   }
-  .vguide span { position: absolute; left: 4px; top: -11px; font-size: 9px; color: rgba(255,140,140,.85); background: rgba(0,0,0,.5); padding: 0 3px; }
-  body.show-guide .vguide { display: block; }
+  .hotbar i {
+    flex: 1 1 0; border-right: 1px solid rgba(255,255,255,.10);
+    display: flex; align-items: center; justify-content: center;
+    font: 400 8px/1 system-ui, sans-serif; color: rgba(255,255,255,.30); font-style: normal;
+  }
+  .hotbar i:last-child { border-right: 0; }
+  .hotbar i.sel { box-shadow: inset 0 0 0 2px rgba(255,255,255,.55); background: rgba(255,255,255,.07); }
+
+  .hud-guide {
+    position: absolute; bottom: 0; height: 34px; display: none;
+    border-left: 1px dashed rgba(120, 220, 160, .55);
+    z-index: 21; pointer-events: none;
+  }
+  .hud-guide span {
+    position: absolute; top: -12px; left: 3px; white-space: nowrap;
+    font-size: 9px; color: rgba(150, 240, 190, .85);
+    background: rgba(0,0,0,.55); padding: 0 3px;
+  }
+  .hud-guide b { color: #b6f5d2; }
+  body.show-guide .hud-guide { display: block; }
+
+  /* 超界的区域标红（宽度越界时提示） */
+  .hud-guide.bad { border-left-color: rgba(255, 92, 92, .85); }
+  .hud-guide.bad span { color: rgba(255, 160, 160, .95); }
 
   /* ---------------- 信息条 ----------------
-     宽度用「min-width + auto」，文字伸缩时条带自动跟着变宽变窄，
-     不需要 JS 每帧算总宽。 */
+     长度锁死：三条 width 全钉在 --bar-w 上，内容只许裁不许撑。
+     内容少时右侧留白是有意为之 —— 长度恒定才能当 HUD 固定元件用。 */
   .bar {
     position: absolute;
     bottom: var(--bar-bm);
-    min-width: var(--bar-minw);
-    max-width: calc(100% - 8px);
-    width: auto;
+    width: var(--bar-w);
+    min-width: var(--bar-w);
+    max-width: var(--bar-w);
+    height: 23px;
     display: flex;
     align-items: stretch;
     background: rgba(0, 0, 0, var(--bar-a));
@@ -109,8 +131,8 @@
     --out-y: calc(100% + 40px);
     transform: translateY(var(--out-y));
     transition:
-      opacity var(--t-enter-dur) cubic-bezier(.22, .9, .24, 1) var(--t-enter-delay),
-      transform var(--t-enter-dur) cubic-bezier(.22, .9, .24, 1) var(--t-enter-delay);
+      opacity var(--t-enter-dur) cubic-bezier(.22,.9,.24,1) var(--t-enter-delay),
+      transform var(--t-enter-dur) cubic-bezier(.22,.9,.24,1) var(--t-enter-delay);
   }
   .bar[data-anchor="left"] { left: 4px; }
   .bar[data-anchor="right"] { right: 4px; }
@@ -119,106 +141,82 @@
   .bar.out {
     visibility: visible; opacity: 0; transform: translateY(var(--out-y));
     transition:
-      opacity var(--t-exit-dur) cubic-bezier(.5, 0, .75, .25),
-      transform var(--t-exit-dur) cubic-bezier(.5, 0, .75, .25);
+      opacity var(--t-exit-dur) cubic-bezier(.5,0,.75,.25),
+      transform var(--t-exit-dur) cubic-bezier(.5,0,.75,.25);
   }
 
   .bar-accent { flex: 0 0 4px; background: var(--bar-accent); box-shadow: 0 0 10px -2px var(--bar-accent); }
 
   .bar-track {
-    flex: 1 1 auto;
-    display: flex;
-    align-items: center;
-    gap: 0;
+    flex: 1 1 auto; display: flex; align-items: center;
+    gap: 5px;                     /* 统一间距；flex gap 在首尾不产生空隙，镜像也自动正确 */
     padding: 4px 7px;
     overflow: hidden;
     font: 600 13px system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
   }
-  .bar-track[data-align="right"] { justify-content: flex-end; }
+  /* 右锚点：整体反向排，视觉上从右往左长 */
+  .bar[data-anchor="right"] .bar-track { flex-direction: row-reverse; }
+  /* 吃掉剩余空白，把尾组推到对侧（row-reverse 下要换边才等价） */
+  .bar-track > .spacer { margin-left: auto; }
+  .bar[data-anchor="right"] .bar-track > .spacer { margin-left: 0; margin-right: auto; }
 
-  /* ---- 图标：常驻，高度固定 15px、宽度按比例 ---- */
+  /* ---- 图标 ----
+     固定 15px 槽位，居中放 emoji。绝不做 width/margin 过渡 —— 位置变化直接跳，
+     只有「刷新」才走纵向 pop，这就是取消左右平移动画的意思。 */
   .icon {
-    flex: 0 0 auto;
-    height: 15px;
-    display: flex;
-    align-items: center;
-    will-change: transform, width;
-    overflow: hidden;
-    transition:
-      width var(--t-width) cubic-bezier(.22, .9, .24, 1),
-      margin var(--t-width) cubic-bezier(.22, .9, .24, 1),
-      opacity var(--t-width) ease;
-  }
-  .icon .ico {
-    height: 100%;
-    border-radius: 2px;
+    flex: 0 0 15px;
+    width: 15px; height: 15px;
     display: flex; align-items: center; justify-content: center;
-    font: 700 9px/1 system-ui, sans-serif;
-    color: rgba(255, 255, 255, .92);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22);
-    text-shadow: 0 1px 0 rgba(0, 0, 0, .5);
-  }
-  .icon.hl .ico { box-shadow: inset 0 0 0 1px rgba(255,255,255,.85), 0 0 6px -1px var(--bar-accent); }
-
-  /* ---- 折叠占位：…+N ----
-     常驻 DOM、宽度走 JS 内联值，所以「收起/展开」都是平滑的宽度过渡，
-     不会让后面的图标瞬移。 */
-  .chip {
-    flex: 0 0 auto;
-    width: 0;
-    height: 15px;
-    overflow: hidden;
-    will-change: width, margin;
-    transition:
-      width var(--t-width) cubic-bezier(.22, .9, .24, 1),
-      margin var(--t-width) cubic-bezier(.22, .9, .24, 1);
-  }
-  .chip .c {
-    height: 15px; display: flex; align-items: center; padding: 0 4px;
-    border-radius: 2px; background: rgba(255, 255, 255, .13);
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .22);
-    font: 700 10px/15px system-ui, sans-serif; color: #fff;
-    text-shadow: 1px 1px 0 rgba(0, 0, 0, .9); letter-spacing: .2px;
-    white-space: nowrap;
+    font: 400 12px/15px system-ui, "Segoe UI Emoji", "Apple Color Emoji", sans-serif;
+    transform-origin: 50% 50%;
   }
 
-  /* ---- 文字：临时挂在某个图标后面 ----
-     外层负责宽度伸缩（挤开后面的图标），内层负责纵向升降。 */
+  @keyframes ibPop {
+    from { transform: translateY(72%) scale(.92); opacity: 0; }
+    to   { transform: translateY(0) scale(1);     opacity: 1; }
+  }
+  .icon.pop { animation: ibPop var(--t-pop) cubic-bezier(.22,.9,.24,1) both; }
+
+  /* ---- 文字 ----
+     外层只负责裁切宽度（无过渡，直接落值），内层负责纵向升降。 */
   .txt {
-    flex: 0 0 auto;
-    height: 15px;
-    line-height: 15px;
-    overflow: hidden;
-    white-space: nowrap;
+    flex: 0 1 auto;
+    height: 15px; line-height: 15px;
+    overflow: hidden; white-space: nowrap;
     color: #fff;
-    text-shadow: 1px 1px 0 rgba(0, 0, 0, .9);
+    text-shadow: 1px 1px 0 rgba(0,0,0,.9);
     width: 0;
-    margin-left: 0;
-    transition:
-      width var(--t-width) cubic-bezier(.22, .9, .24, 1),
-      margin var(--t-width) cubic-bezier(.22, .9, .24, 1);
+    min-width: 0;
+    position: relative;
   }
-  .txt.open { width: var(--txt-w); margin-left: var(--gap); }
-  /* 空间不够时按省略号收尾，而不是硬切半个字 */
-  .txt.clip .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .txt .t {
-    display: block;
-    transition: transform var(--t-text) cubic-bezier(.3, .9, .3, 1), opacity var(--t-text) ease;
+    display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    transition: transform var(--t-text) cubic-bezier(.3,.9,.3,1), opacity var(--t-text) ease;
   }
-  .txt .t.t-in { transform: translateY(112%); opacity: 0; }
+  .txt .t.t-in  { transform: translateY(112%); opacity: 0; }
   .txt .t.t-out { position: absolute; left: 0; top: 0; transform: translateY(-112%); opacity: 0; }
+
+  /* ---- 溢出计数 ---- */
+  .chip {
+    flex: 0 0 auto; height: 15px;
+    display: flex; align-items: center; padding: 0 4px;
+    border-radius: 2px; background: rgba(255,255,255,.13);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.22);
+    font: 700 10px/15px system-ui, sans-serif; color: #fff;
+    text-shadow: 1px 1px 0 rgba(0,0,0,.9); white-space: nowrap;
+  }
+  .chip.pop { animation: ibPop var(--t-pop) cubic-bezier(.22,.9,.24,1) both; }
+  .chip.hide { display: none; }
 
   /* ---------------- 控件 ---------------- */
   .row { display: flex; align-items: center; gap: 10px; margin-bottom: 11px; }
   .row:last-child { margin-bottom: 0; }
-  .row > label { flex: 0 0 82px; color: var(--muted); font-size: 12px; }
-  .row > .val { flex: 0 0 56px; text-align: right; font-size: 11.5px; color: #a8c4dc; font-variant-numeric: tabular-nums; }
+  .row > label { flex: 0 0 84px; color: var(--muted); font-size: 12px; }
+  .row > .val { flex: 0 0 58px; text-align: right; font-size: 11.5px; color: #a8c4dc; font-variant-numeric: tabular-nums; }
 
   input[type="range"] { -webkit-appearance: none; appearance: none; flex: 1 1 auto; height: 4px; border-radius: 2px; background: #24303b; outline: none; }
   input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 13px; height: 13px; border-radius: 50%; background: #cfe4f7; border: 2px solid #2b3a47; cursor: pointer; }
   input[type="color"] { width: 34px; height: 24px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; cursor: pointer; }
-  input[type="number"] { background: #0d141a; border: 1px solid var(--line); color: var(--text); border-radius: 5px; padding: 4px 7px; font-size: 12px; width: 100%; font-family: inherit; }
-  input[type="number"]:focus { outline: 1px solid #3b5a76; }
 
   .seg { display: flex; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
   .seg button { flex: 1 1 0; background: #0d141a; color: var(--muted); border: 0; padding: 4px 0; font-size: 12px; cursor: pointer; font-family: inherit; }
@@ -244,96 +242,101 @@
   button.act.primary { background: #17394f; border-color: #2f6187; color: #dbeeff; }
   button.act.danger { background: #3a1c1f; border-color: #6b2b32; color: #ffd9dc; }
 
-  .inline { display: flex; gap: 7px; align-items: center; }
+  .inline { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; }
   .inline .cap { font-size: 11.5px; color: var(--muted-2); white-space: nowrap; }
-  .inline input[type="number"] { width: 58px; }
 
-  .log { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11.5px; line-height: 1.7; max-height: 190px; overflow: auto; color: #9fb3c4; }
+  .log { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11.5px; line-height: 1.7; max-height: 200px; overflow: auto; color: #9fb3c4; }
   .log .t { color: #4e6577; }
   .log .k { color: #7fd0a0; }
   .log .a { color: #e2c07a; }
   .log .e { color: #ff9a9a; }
   .log .w { color: #d3a4ff; }
 
-  pre.code { margin: 0; padding: 12px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11.5px; line-height: 1.65; color: #b9cadb; overflow: auto; max-height: 340px; background: #0b1116; }
+  pre.code { margin: 0; padding: 12px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11.5px; line-height: 1.65; color: #b9cadb; overflow: auto; max-height: 400px; background: #0b1116; }
   pre.code .cm { color: #4e6577; }
   pre.code .kw { color: #7aa2f7; }
   pre.code .st { color: #9ece6a; }
   pre.code .fn { color: #e0af68; }
   pre.code .off { color: #3c4a57; }
 
-  .hint { color: var(--muted-2); font-size: 11.5px; margin-top: 9px; line-height: 1.6; }
+  .hint { color: var(--muted-2); font-size: 11.5px; margin-top: 9px; line-height: 1.65; }
+  .hint code { color: #a8c4dc; }
+
+  .warn { margin-top: 9px; padding: 7px 9px; border-radius: 6px; font-size: 11.5px; line-height: 1.6;
+          background: rgba(255,120,90,.10); border: 1px solid rgba(255,120,90,.30); color: #ffc4b4; display: none; }
+  .warn.on { display: block; }
 
   @media (max-width: 1080px) { .wrap { flex-direction: column; } .right { width: 100%; flex: 1 1 auto; } }
 </style>
 </head>
 <body>
 
-<h1>InfoBar · showText 预览</h1>
+<h1>InfoBar · v3 预览</h1>
 <div class="sub">
-  主线是 <b>图标常驻，<code>showText</code> 在指定图标后短暂显示文字，然后复原</b>；空间不够时<b>自动折叠</b>成 <code>…+N</code>。<br>
-  其余控制函数（change / pop / insert / 逐条显示）暂时注释掉，代码面板里能看到它们的位置。
+  <b>长度锁死</b>，内容只许裁不许撑；<b>只有游戏内 HUD</b>，且必须短于「屏幕边缘 → 原版快捷栏」那段距离。<br>
+  放不下时：<b>锚点图标当头 + 文字</b>，异向留 1~3 个图标；锚点左边的收成左端 <code>…+L</code>，尾部放不下的收成右端 <code>…+R</code>。<br>
+  横向平移全部取消，内容变化只做<b>纵向刷新</b>，且整行<b>同时</b>升降，不做逐个错峰。
 </div>
 
 <div class="wrap">
   <div class="left">
 
     <div class="card">
-      <div class="card-h"><span class="dot"></span>舞台 · 16:9</div>
+      <div class="card-h"><span class="dot"></span>游戏内 HUD · 16:9</div>
       <div class="stage" id="stage">
         <div class="pano"></div>
-        <div class="splash">也试试 InfoBar!</div>
         <div class="logo">MINECRAFT</div>
-        <div class="vguide"><span>版本号带 height−10</span></div>
         <div class="version">Minecraft 1.21.1</div>
+
+        <div class="hud-guide" id="hudGuide"><span>边缘 → HUD <b id="guideV">—</b></span></div>
+
+        <div class="hotbar" id="hotbar">
+          <i>1</i><i>2</i><i>3</i><i class="sel">4</i><i>5</i><i>6</i><i>7</i><i>8</i><i>9</i>
+        </div>
 
         <div class="bar" id="bar" data-anchor="left">
           <div class="bar-accent"></div>
-          <div class="bar-track" id="track" data-align="left">
-            <div class="chip" id="chip"><div class="c">…+1</div></div>
-          </div>
+          <div class="bar-track" id="track"></div>
         </div>
       </div>
     </div>
 
     <div class="card">
-      <div class="card-h"><span class="dot"></span>showText · 点一下等于调一次</div>
+      <div class="card-h"><span class="dot"></span>API · 点一下等于调一次</div>
       <div class="card-b">
         <div class="btns">
-          <button class="act primary" onclick="InfoBar.showText(0, '主手：钻石剑')">图标 0 后显示</button>
-          <button class="act primary" onclick="InfoBar.showText(1, '延迟 32ms')">图标 1 后显示</button>
-          <button class="act primary" onclick="InfoBar.showText(2, 'TPS 20.0')">图标 2 后显示</button>
-        </div>
-        <div class="btns" style="margin-top:9px">
-          <button class="act" onclick="InfoBar.showText(0, '一段比较长的说明文字，用来看宽度伸缩')">长文字（看伸缩）</button>
-          <button class="act" onclick="InfoBar.showText(InfoBar.lastIndex, '换个内容')">替换当前文字</button>
-          <button class="act" onclick="InfoBar.clearText()">立刻复原</button>
-        </div>
-        <div class="btns" style="margin-top:9px">
-          <button class="act" onclick="InfoBar.show(3)">show(3 图标)</button>
-          <button class="act" onclick="InfoBar.show(5)">show(5 图标)</button>
-          <button class="act" onclick="InfoBar.show(8)">show(8 图标)</button>
-          <button class="act" onclick="InfoBar.show(14)">show(14 图标)</button>
+          <button class="act primary" onclick="demo('basic')">show(4) 摆图标</button>
+          <button class="act primary" onclick="demo('text')">showText 挂文字</button>
+          <button class="act" onclick="demo('many')">show(20) 大量</button>
           <button class="act danger" onclick="InfoBar.delete()">delete()</button>
         </div>
+        <div class="btns" style="margin-top:9px">
+          <button class="act" onclick="InfoBar.change('⭐','💎')">change('⭐','💎')</button>
+          <button class="act" onclick="InfoBar.change('💎','⭐')">change('💎','⭐')</button>
+          <button class="act" onclick="InfoBar.change('🔥','⚔️','123')">change('🔥','⚔️','123')</button>
+          <button class="act" onclick="InfoBar.change('⭐','💎','12345')">change('⭐','💎','12345')</button>
+        </div>
         <div class="inline" style="margin-top:10px">
-          <span class="cap">图标索引</span>
-          <input type="number" id="idx" value="0" min="0" step="1">
-          <button class="act" onclick="InfoBar.showText(num('idx'), prompt('文字内容', '自定义文字') || '自定义文字')">showText(索引, 文字)</button>
+          <span class="cap">change：旧</span>
+          <input class="mini" id="cOld" value="⭐" style="width:52px;background:#0d141a;border:1px solid #26323d;color:#e6edf3;border-radius:5px;padding:4px 6px;font-size:12px">
+          <span class="cap">新</span>
+          <input class="mini" id="cNew" value="💎" style="width:52px;background:#0d141a;border:1px solid #26323d;color:#e6edf3;border-radius:5px;padding:4px 6px;font-size:12px">
+          <span class="cap">文字（可空）</span>
+          <input class="mini" id="cTxt" value="" placeholder="留空=只换图标" style="width:120px;background:#0d141a;border:1px solid #26323d;color:#e6edf3;border-radius:5px;padding:4px 6px;font-size:12px">
+          <button class="act" onclick="InfoBar.change(val('cOld'), val('cNew'), val('cTxt'))">调用</button>
         </div>
         <div class="hint">
-          文字挂在图标<b>后面</b>：出现在目标图标与下一个图标之间，后面的图标整体向右让位；<br>
-          时间到后文字上移离场、宽度收回，图标再滑回原位。同一图标再次调用会原地换字（新旧交替）。<br>
-          <b>放不下时自动折叠</b>：保留队首连续图标 + 本次文字挂靠的那个图标，其余收成 <code>…+N</code>；文字收走后被折叠的图标会自己展开回来。
+          <b>change(旧, 新, 文字?)</b> 按资源内容匹配：把「旧」换成「新」，并把它<b>无动画顶到列表最前</b>。<br>
+          只传两个 → 纯换图标，不带动画；带文字且旧图标本来就在第一位 → 图标本身不重播动画，只有文字升降。<br>
+          <code>insert</code> 已移除：列表只按「刷新时间」自然排序，不允许插队。
         </div>
+        <div class="warn" id="warn"></div>
       </div>
     </div>
 
     <div class="card">
       <div class="card-h"><span class="dot"></span>这一版的 API</div>
-      <div class="card-b" style="padding:0">
-        <pre class="code" id="apiDoc"></pre>
-      </div>
+      <div class="card-b" style="padding:0"><pre class="code" id="apiDoc"></pre></div>
     </div>
 
   </div>
@@ -341,28 +344,32 @@
   <div class="right">
 
     <div class="card">
+      <div class="card-h"><span class="dot"></span>布局（宽度是硬约束）</div>
+      <div class="card-b">
+        <div class="row"><label>固定宽度</label><input type="range" id="bw" min="120" max="380" step="4" value="240"><span class="val" id="bwV">240</span></div>
+        <div class="row"><label>保留图标</label><input type="range" id="keep" min="1" max="3" step="1" value="3"><span class="val" id="keepV">3</span></div>
+        <div class="row"><label>额外预留</label><input type="range" id="reserve" min="0" max="120" step="2" value="0"><span class="val" id="reserveV">0</span></div>
+        <div class="row"><label>锚点</label><div class="seg" id="anchorSeg" style="flex:1 1 auto"><button class="on" data-v="left">左下角</button><button data-v="right">右下角</button></div></div>
+        <div class="row" style="margin-top:12px"><label class="chk" style="flex:1 1 auto"><input type="checkbox" id="guide"> 显示边缘 → HUD 参考线</label></div>
+      </div>
+    </div>
+
+    <div class="card">
       <div class="card-h"><span class="dot"></span>外观</div>
       <div class="card-b">
         <div class="row"><label>不透明度</label><input type="range" id="opacity" min="50" max="100" value="95"><span class="val" id="opacityV">0.95</span></div>
         <div class="row"><label>色带颜色</label><input type="color" id="accent" value="#4da3ff"><div class="swatches" id="swatches"></div></div>
-        <div class="row"><label>锚点</label><div class="seg" id="anchorSeg" style="flex:1 1 auto"><button class="on" data-v="left">左下角</button><button data-v="right">右下角</button></div></div>
-        <div class="row"><label>对齐</label><div class="seg" id="alignSeg" style="flex:1 1 auto"><button class="on" data-v="left">左对齐</button><button data-v="right">右对齐</button></div></div>
-        <div class="row"><label>最小宽度</label><input type="range" id="minw" min="120" max="420" value="240"><span class="val" id="minwV">240</span></div>
-        <div class="row"><label>距底边</label><input type="range" id="bm" min="0" max="60" value="16"><span class="val" id="bmV">16</span></div>
-        <div class="row"><label class="chk" style="flex:1 1 auto"><input type="checkbox" id="collapse" checked> 放不下时自动折叠 …+N</label></div>
+        <div class="row"><label>距底边</label><input type="range" id="bm" min="0" max="40" value="12"><span class="val" id="bmV">12</span></div>
       </div>
     </div>
 
     <div class="card">
       <div class="card-h"><span class="dot"></span>时间</div>
       <div class="card-b">
-        <div class="row"><label>文字停留</label><input type="range" id="dwell" min="600" max="8000" step="100" value="2000"><span class="val" id="dwellV">2000</span></div>
-        <div class="row"><label>文字升降</label><input type="range" id="textdur" min="80" max="600" value="260"><span class="val" id="textdurV">260</span></div>
-        <div class="row"><label>宽度伸缩</label><input type="range" id="widthdur" min="80" max="700" value="260"><span class="val" id="widthdurV">260</span></div>
-        <div class="row"><label>入场延迟</label><input type="range" id="delay" min="0" max="600" value="130"><span class="val" id="delayV">130</span></div>
-        <div class="row"><label>入场时长</label><input type="range" id="enterdur" min="80" max="700" value="240"><span class="val" id="enterdurV">240</span></div>
-        <div class="row"><label>退场时长</label><input type="range" id="exitdur" min="80" max="700" value="260"><span class="val" id="exitdurV">260</span></div>
-        <div class="row" style="margin-top:12px"><label class="chk" style="flex:1 1 auto"><input type="checkbox" id="guide"> 显示版本号横带</label></div>
+        <div class="row"><label>文字停留</label><input type="range" id="dwell" min="600" max="8000" step="100" value="2400"><span class="val" id="dwellV">2400</span></div>
+        <div class="row"><label>文字升降</label><input type="range" id="textdur" min="80" max="500" value="240"><span class="val" id="textdurV">240</span></div>
+        <div class="row"><label>图标刷新</label><input type="range" id="popdur" min="80" max="500" value="210"><span class="val" id="popdurV">210</span></div>
+        <div class="row"><label>入场延迟</label><input type="range" id="delay" min="0" max="500" value="120"><span class="val" id="delayV">120</span></div>
       </div>
     </div>
 
@@ -376,418 +383,430 @@
 
 <script>
 /* ==========================================================================
-   常量
+   常量与配置
    ========================================================================== */
-const FONT = '600 13px system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif';
-const CHIP_FONT = '700 10px system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif';
-const ITEM_H = 15;
+const CHIP_FONT = '700 10px system-ui, "Segoe UI Emoji", sans-serif';
+const TXT_FONT  = '600 13px system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif';
+
+const ICON = 15;      // 图标槽位宽（也是高）
+const GAP  = 5;       // 元素间距
+const PAD  = 7;       // 轨道左右内边距
+const ACCENT = 4;     // 左侧色带宽
+const MIN_TEXT = 44;  // 文字最短可读宽度
 
 const CONFIG = {
   anchor: 'left',
-  align: 'left',
-  minWidth: 240,
+  width: 240,          // 固定宽度（硬约束）
+  keepMax: 3,          // 有文字时，异向保留的图标数上限
+  reserve: 0,          // 额外预留（躲别的 mod HUD）
   opacity: 0.95,
   accent: '#4da3ff',
-  bottomMargin: 16,
-  dwellMs: 2000,
-  enterDelay: 130,
-  enterDur: 240,
-  exitDur: 260,
-  textDur: 260,
-  widthDur: 260,
-  collapse: true,      // 允许折叠：放不下时收成 …+N
-  sideMargin: 4,       // 条与舞台左右的最小留白
-  gap: 6,              // 图标间距
-  padX: 7,             // 轨道左内边距
-  padR: 7,             // 轨道右内边距
-  accentW: 4
+  bottomMargin: 12,
+  dwellMs: 2400,
+  enterDelay: 120,
+  enterDur: 230,
+  exitDur: 240,
+  textDur: 240,
+  popDur: 210
 };
 
 const root = document.documentElement;
 const barEl = document.getElementById('bar');
 const trackEl = document.getElementById('track');
-const chipEl = document.getElementById('chip');
 const logEl = document.getElementById('log');
 const apiDoc = document.getElementById('apiDoc');
+const guideEl = document.getElementById('hudGuide');
+const guideV = document.getElementById('guideV');
+const warnEl = document.getElementById('warn');
 
 const ctx = document.createElement('canvas').getContext('2d');
-function measure(s) { ctx.font = FONT; return ctx.measureText(s).width; }
-function measureChipText(s) { ctx.font = CHIP_FONT; return ctx.measureText(s).width; }
+function measure(s, font) { ctx.font = font || TXT_FONT; return ctx.measureText(s).width; }
+function measureChipText(s) { return measure(s, CHIP_FONT); }
 </script>
 
 <script>
 /* ==========================================================================
-   InfoBar —— 简化版
-   数据：icons 列表（常驻）+ 一个可选的文字（挂在某图标后面）
-   ========================================================================== */
-const ICON_POOL = [
-  { ch: 'A', c1: '#c94f4f', c2: '#7d2a2a', aspect: 1.0 },
-  { ch: 'B', c1: '#4f8fc9', c2: '#2a4f7d', aspect: 1.0 },
-  { ch: 'C', c1: '#5fb85f', c2: '#2c6b2c', aspect: 1.25 },
-  { ch: 'D', c1: '#c9a54f', c2: '#7d6428', aspect: 0.8 },
-  { ch: 'E', c1: '#9a5fc9', c2: '#57327d', aspect: 1.0 },
-  { ch: 'F', c1: '#4fc9bd', c2: '#287d74', aspect: 1.25 },
-  { ch: 'G', c1: '#c94f8b', c2: '#7d2a52', aspect: 1.0 },
-  { ch: 'H', c1: '#6f8fc9', c2: '#33456b', aspect: 0.9 }
-];
+   InfoBar v3
 
+   数据模型：items 是一个「按刷新时间排序」的资源列表，items[0] 是最新的。
+   - 没有 insert：不允许插队，新资源只会出现在最前。
+   - change(旧,新,文字?) 按资源内容匹配，换完顶到最前。
+
+   布局（宽度锁死 W）：
+     inner = W - 色带 - 左右内边距
+     有文字  ：[锚点图标][文字] …… [尾部 1~k 个图标][…+N]   k ∈ [1..keepMax]
+     无文字  ：[前 k 个图标] …… […+N]
+     N = 总数 - 锚点 - k（锚点左侧的一律折进 N，锚点当头）
+   ========================================================================== */
 const InfoBar = {
-  icons: [],         // [{ id, ch, c1, c2, aspect }]
+  items: [],          // ['⭐','🔥',...]，索引 0 最新
   visible: false,
-  lastIndex: 0,      // 最近一次 showText 的图标下标
-  text: null,        // { index, text, el, timer }
-  iconEls: new Map(),
-  chipHidden: 0,     // 当前被折叠掉的图标数
-  chipWidth: 0,
+  text: null,         // { index, text, needW, timer }
 
   /* ---------------- 生命周期 ---------------- */
 
-  init(anchor, minWidth, align, accent) {
-    if (anchor) CONFIG.anchor = anchor;
-    if (typeof minWidth === 'number') CONFIG.minWidth = minWidth;
-    if (align) CONFIG.align = align;
-    if (accent) CONFIG.accent = accent;
+  init(opts) {
+    if (opts) {
+      if (opts.anchor) CONFIG.anchor = opts.anchor;
+      if (typeof opts.width === 'number') CONFIG.width = opts.width;
+      if (typeof opts.keepMax === 'number') CONFIG.keepMax = opts.keepMax;
+      if (typeof opts.reserve === 'number') CONFIG.reserve = opts.reserve;
+      if (opts.accent) CONFIG.accent = opts.accent;
+      if (typeof opts.opacity === 'number') CONFIG.opacity = opts.opacity;
+    }
     syncControls();
     applyStyle();
-    this.layout();
-    this.log('init', `anchor=${CONFIG.anchor} minW=${CONFIG.minWidth} align=${CONFIG.align}`);
+    this.render();
+    this.log('init', `width=${CONFIG.width} anchor=${CONFIG.anchor} keepMax=${CONFIG.keepMax}`);
     return this;
   },
 
-  /** 设定图标列表（数量变化就重建），条随之入场 */
-  show(count) {
-    const n = typeof count === 'number' ? count : 3;
-    this.icons = [];
-    for (let i = 0; i < n; i++) {
-      const p = ICON_POOL[i % ICON_POOL.length];
-      this.icons.push({ id: 'ic' + i, ...p });
+  /** 摆放图标（替换整个列表） */
+  show(list) {
+    if (typeof list === 'number') {
+      const pool = ['⭐','🔥','💎','⚔️','🛡️','🍎','🧪','📦'];
+      list = Array.from({ length: list }, (_, i) => pool[i % pool.length]);
     }
+    this.items = (list || []).slice(0, 64);
     this.clearText(true);
-    this.paintIcons();
-
-    if (!this.visible) {
-      this.visible = true;
-      barEl.classList.remove('in', 'out');
-      void barEl.offsetWidth;
-      barEl.classList.add('in');
-      this.log('show', `${n} 个图标 · 自下而上入场`, 'k');
-    } else {
-      this.log('show', `${n} 个图标 · 替换`, 'k');
-    }
-    applyStyle();
-    this.layout();
+    if (!this.visible) this.enter();
+    else this.render({ animate: true });
+    this.log('show', `${this.items.length} 个图标`, 'k');
+    return this;
   },
 
-  /* ---------------- 核心：在某图标后显示一小会文字 ---------------- */
+  /* ---------------- 核心：在某个图标后面显示一小会文字 ---------------- */
 
   showText(index, text, durationMs) {
-    if (!this.icons.length) { this.log('showText', '还没有图标，先 show()', 'e'); return; }
-    if (index < 0 || index >= this.icons.length) {
-      this.log('showText', `索引 ${index} 越界（0..${this.icons.length - 1}）`, 'e');
-      return;
+    if (!this.items.length) { this.log('showText', '还没有图标，先 show()', 'e'); return; }
+    if (typeof index === 'string') {                 // 允许按资源匹配
+      const i = this.items.indexOf(index);
+      if (i < 0) { this.log('showText', `找不到资源 ${index}`, 'e'); return; }
+      index = i;
+    }
+    if (index < 0 || index >= this.items.length) {
+      this.log('showText', `索引 ${index} 越界（0..${this.items.length - 1}）`, 'e'); return;
     }
     if (text == null) return;
 
     const ms = durationMs > 0 ? durationMs : CONFIG.dwellMs;
-    const same = this.text && this.text.index === index && this.text.el;
-
-    this.lastIndex = index;
-    this.highlight(index);
+    const same = this.text && this.text.index === index;
 
     if (same) {
-      // 同一图标：原地换字（旧字上移、新字自下升入），并重置计时
-      this.swapText(this.text.el, String(text));
+      // 同一锚点：原地换字（旧字上移、新字自下升入），不重建
       this.text.text = String(text);
-      this.text.needW = Math.ceil(measure(String(text))) + 3;
+      this.text.needW = Math.ceil(measure(String(text))) + 2;
+      this.render({ swap: String(text), animate: true });
       this.restartTimer(ms);
-      this.layout();
       this.log('showText', `[${index}] 原地换字 "${text}"`, 'k');
       return;
     }
 
-    // 不同图标（或首次）：先把旧文字收掉，再在新位置升起
-    if (this.text) this.clearText(false);
-
-    const el = this.createTextEl(String(text));
-    const anchorEl = this.iconEls.get(this.icons[index].id);
-    if (anchorEl && anchorEl.parentNode === trackEl) {
-      trackEl.insertBefore(el, anchorEl.nextSibling);
-    } else {
-      trackEl.appendChild(el);
-    }
-
-    this.text = {
-      index, text: String(text), el, timer: null,
-      needW: Math.ceil(measure(String(text))) + 3
-    };
-
-    // 先按「文字需要多宽」重排（可能触发折叠），再展开宽度
-    this.layout();
-    void el.offsetWidth;
-    el.classList.add('open');
-
+    this.text = { index, text: String(text), needW: Math.ceil(measure(String(text))) + 2, timer: null };
+    this.render({ animate: true });
     this.restartTimer(ms);
     this.log('showText', `[${index}] 显示 "${text}" · ${ms}ms`, 'k');
   },
 
-  /** 立刻复原（不等计时器） */
-  clearText(instant) {
-    const cur = this.text;
-    if (!cur) return;
-    this.text = null;
-    if (cur.timer) { clearTimeout(cur.timer); cur.timer = null; }
+  /**
+   * change(旧, 新, 文字?)
+   * - 按资源内容匹配「旧」，替换成「新」
+   * - 顶到列表最前（无平移动画；是否重播纵向 pop 见下）
+   * - 只有两个参数：纯换图标，不带动画
+   * - 带文字且旧图标本来就在第一位：图标本身不重播，只有文字升降
+   */
+  change(oldRes, newRes, text) {
+    if (oldRes == null || newRes == null) return this;
+    const i = this.items.indexOf(oldRes);
+    if (i < 0) { this.log('change', `找不到资源 ${oldRes}`, 'e'); return this; }
 
-    const el = cur.el;
-    if (!el) return;
+    const wasFirst = i === 0;
+    const hasText = text != null && String(text).length > 0;
 
-    if (instant) {
-      el.remove();
-      this.unhighlight();
-      this.layout();
-      this.log('clearText', '立即移除', 'w');
-      return;
+    // 换成新资源，并挪到最前
+    this.items.splice(i, 1);
+    this.items.unshift(newRes);
+
+    if (hasText) {
+      this.text = { index: 0, text: String(text), needW: Math.ceil(measure(String(text))) + 2, timer: null };
+      this.restartTimer(CONFIG.dwellMs);
+    } else if (this.text) {
+      // 纯换图标：文字跟着它原来的锚点走，找不到就收掉
+      this.text.index = 0;
+      this.text.index = this.items.indexOf(oldRes) >= 0 ? 0 : 0;
     }
 
-    el.classList.remove('open');
-    // 宽度收回的同时旧字上移离场
-    const span = el.querySelector('.t');
-    if (span) span.classList.add('t-out');
-    setTimeout(() => el.remove(), Math.max(CONFIG.widthDur, CONFIG.textDur) + 80);
-    this.unhighlight();
-    // 文字收窄 → 腾出空间 → 折叠图标自动展开
-    this.layout();
-    this.log('clearText', '上移离场 + 宽度收回', 'w');
+    // 无动画刷新：不给 pop；带文字且旧图标本就在首位时，同样只让文字动
+    const animate = hasText && !wasFirst;
+    this.render({ animate });
+    this.log('change', `${oldRes} → ${newRes}${hasText ? ` "${text}"` : ''} · 顶到最前${animate ? '' : '（无动画）'}`, 'k');
+    return this;
+  },
+
+  /** 立刻复原 */
+  clearText(instant) {
+    const cur = this.text;
+    if (!cur) return this;
+    this.text = null;
+    if (cur.timer) { clearTimeout(cur.timer); cur.timer = null; }
+    if (instant) { this.render(); this.log('clearText', '立即移除', 'w'); return this; }
+    this.render({ animate: true });
+    this.log('clearText', '文字上移离场', 'w');
+    return this;
   },
 
   restartTimer(ms) {
     if (!this.text) return;
     if (this.text.timer) clearTimeout(this.text.timer);
-    this.text.timer = setTimeout(() => {
-      this.clearText(false);
-    }, ms);
+    this.text.timer = setTimeout(() => this.clearText(false), ms);
   },
 
-  /* ---------------- 自动折叠 ---------------- */
-
-  /** 开关自动折叠 */
-  collapse(on) {
-    CONFIG.collapse = on !== false;
-    const box = document.getElementById('collapse');
-    if (box) box.checked = CONFIG.collapse;
-    this.layout();
-    this.log('collapse', CONFIG.collapse ? '开启 …+N 折叠' : '关闭折叠（超宽由 overflow 裁剪）', 'k');
-    return this;
-  },
-
-  /** 单条 …+N 占位符的宽度（含左右内边距） */
-  measureChip(n) {
-    return Math.ceil(measureChipText('…+' + n)) + 8;
-  },
-
-  /** 轨道里真正能用来放东西的宽度 */
-  innerAvail() {
-    const stage = document.getElementById('stage');
-    const avail = stage.clientWidth - CONFIG.sideMargin * 2;
-    return avail - CONFIG.accentW - CONFIG.padX - CONFIG.padR;
-  },
-
-  /**
-   * 排版：决定露出前几个图标、要不要在末尾出 …+N。
-   *
-   * 不变式 —— 可见集永远是「连续前缀 0..k」，…+N 永远在末尾。
-   * 这样 …+N 的语义唯一且诚实：「后面还有 N 个」。若允许中间插一个 …+N
-   * 去代表不连续的隐藏集，计数就会和视觉对不上（隐藏 4 个却写 +6）。
-   *
-   * k 的下界是文字挂靠的图标：文字必须可见，所以锚点之前一律露出。
-   */
-  layout() {
-    const n = this.icons.length;
-    if (!n) { this.chipHidden = 0; this.applyList(0, 0, 0, 0); return; }
-
-    const avail = this.innerAvail();
-    const widths = this.icons.map(ic => Math.round(ITEM_H * (ic.aspect || 1)));
-    const textW = this.text ? (this.text.needW || 0) : 0;
-    const anchor = this.text ? this.text.index : Math.min(this.lastIndex, n - 1);
-
-    const prefixW = k => {
-      let w = 0;
-      for (let i = 0; i <= k; i++) w += widths[i];
-      return w;
-    };
-    const gaps = count => CONFIG.gap * Math.max(0, count - 1);
-
-    // 给定 k，算出「图标前缀 + …+N + 文字」占掉多少后还剩多少可给文字
-    const roomAt = k => {
-      const hidden = n - 1 - k;
-      const chipW = hidden > 0 ? this.measureChip(hidden) : 0;
-      const items = (k + 1) + (hidden > 0 ? 1 : 0) + (textW ? 1 : 0);
-      return { room: avail - prefixW(k) - chipW - gaps(items), chipW, hidden };
-    };
-
-    /* 三档优先级，逐档放宽：
-       ① 文字完整显示 —— 在这个前提下尽量多露图标（k 从大到小）
-       ② 文字放不全 —— 改为优先给文字腾地方，宁可多折叠（k 从小到大）
-       ③ 连最小可读宽度都放不下 —— 丢掉文字，只保证图标与折叠 */
-    const MIN_TEXT = 56;
-    let chosen = null;
-
-    if (textW) {
-      for (let k = n - 1; k >= anchor && !chosen; k--) {
-        const r = roomAt(k);
-        if (!CONFIG.collapse && r.hidden > 0) continue;
-        if (r.room >= textW) chosen = { k, ...r, w: textW };
-      }
-      for (let k = anchor; k <= n - 1 && !chosen; k++) {
-        const r = roomAt(k);
-        if (!CONFIG.collapse && r.hidden > 0) continue;
-        if (r.room >= MIN_TEXT) chosen = { k, ...r, w: Math.min(textW, r.room) };
-      }
-      for (let k = n - 1; k >= anchor && !chosen; k--) {
-        const r = roomAt(k);
-        if (!CONFIG.collapse && r.hidden > 0) continue;
-        chosen = { k, ...r, w: 0 };
-      }
-    } else {
-      for (let k = n - 1; k >= anchor && !chosen; k--) {
-        const r = roomAt(k);
-        if (!CONFIG.collapse && r.hidden > 0) continue;
-        if (r.room >= 0) chosen = { k, ...r, w: 0 };
-      }
-    }
-
-    if (chosen) {
-      this.chipHidden = chosen.hidden;
-      this.applyList(chosen.k, chosen.hidden, chosen.chipW, chosen.w, avail);
-      return;
-    }
-
-    // 完全放不下（连一个图标都超宽）：全露靠 overflow 裁剪
-    this.chipHidden = 0;
-    this.applyList(n - 1, 0, 0, 0, avail);
-  },
-
-  /** 把「前缀 0..k + 末尾 …+N + 文字宽 textAvail」落到 DOM 上 */
-  applyList(k, hidden, chipW, textAvail, avail) {
-    const widths = this.icons.map(ic => Math.round(ITEM_H * (ic.aspect || 1)));
-
-    this.icons.forEach((ic, i) => {
-      const el = this.iconEls.get(ic.id);
-      if (!el) return;
-      const on = i <= k;
-      el.style.width = (on ? widths[i] : 0) + 'px';
-      el.style.marginLeft = on && i !== 0 ? CONFIG.gap + 'px' : '0px';
-      el.style.opacity = on ? '1' : '0';
-      el.style.pointerEvents = on ? '' : 'none';
-    });
-
-    // …+N 恒定在末尾
-    if (hidden > 0) {
-      chipEl.querySelector('.c').textContent = '…+' + hidden;
-      chipEl.style.width = chipW + 'px';
-      chipEl.style.marginLeft = CONFIG.gap + 'px';
-    } else {
-      chipEl.style.width = '0px';
-      chipEl.style.marginLeft = '0px';
-    }
-    trackEl.appendChild(chipEl);
-    this.chipWidth = hidden > 0 ? chipW : 0;
-
-    // 文字宽度由 layout() 算好后传入（textAvail），这里只负责落值
-    if (this.text && this.text.el) {
-      const w = Math.max(0, textAvail || 0);
-      const clipped = (this.text.needW || 0) > w + 0.5;
-      this.text.el.style.setProperty('--txt-w', Math.round(w) + 'px');
-      this.text.el.classList.toggle('clip', clipped);
-      this.text.clipped = clipped;
-      this.text.el.style.display = w > 0 ? '' : 'none';
-      this.text.el.querySelectorAll('.t').forEach(s => {
-        s.style.textOverflow = clipped ? 'ellipsis' : '';
-      });
-    }
+  enter() {
+    this.visible = true;
+    barEl.classList.remove('in', 'out');
+    this.render();
+    void barEl.offsetWidth;
+    barEl.classList.add('in');
+    this.log('enter', '条自下而上入场', 'k');
   },
 
   delete() {
-    if (!this.visible) { this.log('delete', '本来就没显示', 'e'); return; }
+    if (!this.visible) { this.log('delete', '本来就没显示', 'e'); return this; }
     this.clearText(true);
     this.visible = false;
     barEl.classList.remove('in');
     barEl.classList.add('out');
     this.log('delete', '整条向下沉出', 'e');
-    applyStyle();
+    return this;
   },
 
-  /* ---------------- 绘制 ---------------- */
+  /* ---------------- 排版 ---------------- */
 
-  paintIcons() {
-    const keep = new Set();
-    for (const ic of this.icons) {
-      let el = this.iconEls.get(ic.id);
-      if (!el) {
-        el = document.createElement('div');
-        el.className = 'icon';
-        el.dataset.id = ic.id;
-        el.style.width = Math.round(ITEM_H * (ic.aspect || 1)) + 'px';
-        const ico = document.createElement('div');
-        ico.className = 'ico';
-        ico.style.width = '100%';
-        ico.style.background = `linear-gradient(160deg, ${ic.c1}, ${ic.c2})`;
-        ico.textContent = ic.ch;
-        el.appendChild(ico);
-        this.iconEls.set(ic.id, el);
+  innerW() { return CONFIG.width - ACCENT - PAD * 2; },
+  chipW(hidden) { return Math.ceil(measureChipText('…+' + hidden)) + 8; },
+
+  /** 算「露几个图标、左右各藏几个、文字给多宽」
+   *
+   *  有文字时布局：[…+L] [锚点][文字] [尾部 k 个] […+R]
+   *  - 锚点当头，它左边的一律折进 L（贴左端显示，因为确实在左边）
+   *  - 尾部放不下的折进 R（贴右端显示）
+   *  两侧分开计数，位置与被折叠项的实际方位一致，不会「藏左显示右」。
+   */
+  plan() {
+    const n = this.items.length;
+    const inner = this.innerW();
+    if (!n) return { k: 0, left: 0, right: 0, chipL: 0, chipR: 0, textW: 0, anchorIdx: -1 };
+
+    const t = this.text;
+    if (!t) {
+      // 无文字：从前往后尽量塞，剩下的折成右端 …+N
+      for (let k = n; k >= 1; k--) {
+        const hidden = n - k;
+        const chip = hidden > 0 ? this.chipW(hidden) : 0;
+        const used = k * ICON + (k - 1) * GAP + (chip ? GAP + chip : 0);
+        if (used <= inner) return { k, left: 0, right: hidden, chipL: 0, chipR: chip, textW: 0, anchorIdx: -1 };
       }
-      keep.add(ic.id);
-      trackEl.appendChild(el);
+      return { k: 1, left: 0, right: n - 1, chipL: 0, chipR: this.chipW(n - 1), textW: 0, anchorIdx: -1 };
     }
-    this.iconEls.forEach((el, id) => {
-      if (!keep.has(id)) { el.remove(); this.iconEls.delete(id); }
-    });
+
+    const anchorIdx = Math.min(t.index, n - 1);
+    const leftHidden = anchorIdx;                                   // 锚点左侧全部折叠
+    const tailCount = Math.max(0, n - anchorIdx - 1);
+    const maxK = Math.min(CONFIG.keepMax, tailCount);
+    const need = t.needW;
+
+    const make = (k, textW) => {
+      const rightHidden = Math.max(0, tailCount - k);
+      return {
+        k,
+        left: leftHidden,
+        right: rightHidden,
+        chipL: leftHidden > 0 ? this.chipW(leftHidden) : 0,
+        chipR: rightHidden > 0 ? this.chipW(rightHidden) : 0,
+        textW,
+        anchorIdx
+      };
+    };
+    // 整行占用：[…+L] 锚点 文字 [尾部 k] […+R]
+    const usedW = (k, textW) => {
+      const rightHidden = Math.max(0, tailCount - k);
+      const chipL = leftHidden > 0 ? this.chipW(leftHidden) : 0;
+      const chipR = rightHidden > 0 ? this.chipW(rightHidden) : 0;
+      let w = ICON + textW + k * ICON + k * GAP;   // 锚点 + 文字 + 尾部图标及其间距
+      w += GAP;                                    // 文字前的间距
+      if (chipL) w += GAP + chipL;
+      if (chipR) w += GAP + chipR;
+      return w;
+    };
+
+    // 先试「文字完整」，k 从多到少（尽量多留图标、少留白）
+    for (let k = maxK; k >= 0; k--) {
+      if (usedW(k, need) <= inner) return make(k, need);
+    }
+    // 再试「文字截断到最短可读」
+    for (let k = maxK; k >= 0; k--) {
+      if (usedW(k, MIN_TEXT) <= inner) return make(k, inner - (usedW(k, 0) - 0));
+    }
+    // 极端：保住文字最小宽度，尾部图标全折
+    return make(0, MIN_TEXT);
   },
 
-  createTextEl(text) {
+  /* ---------------- 渲染 ----------------
+     每次重建行；新节点带 pop 走纵向动画，已存在节点直接复用（位置跳变，不滑动）。 */
+
+  render(opts) {
+    const animate = !!(opts && opts.animate);
+
+    // 原地换字：只动文字，绝不重建整行（否则图标会被重复追加）
+    if (opts && opts.swap) {
+      this.swapText(String(opts.swap));
+      this.trimText();
+      return;
+    }
+
+    const p = this.plan();
+    const n = this.items.length;
+
+    trackEl.innerHTML = '';
+    barEl.dataset.anchor = CONFIG.anchor;
+
+    if (!n) { this.chipHidden = 0; this.syncGuide(); return; }
+
+    // 有文字：[…+L] [锚点][文字] [尾部 k] […+R]
+    // 无文字：[前 k 个] […+R]
+    const nodes = [];
+    const t = this.text;
+
+    if (t && p.anchorIdx >= 0) {
+      if (p.left > 0) nodes.push(this.chipNode(p.left, animate, 'chipL'));
+
+      // 组1：[锚点][文字] 靠主对齐方向
+      nodes.push(this.iconNode(this.items[p.anchorIdx], p.anchorIdx, animate, true));
+      nodes.push(this.textNode(t.text, p.textW, animate));
+
+      // 组2：[尾部 k] […+R] 靠对侧，用 auto margin 吃掉中间空白
+      const tail = [];
+      const start = p.anchorIdx + 1;
+      for (let i = 0; i < p.k; i++) {
+        const idx = start + i;
+        if (idx >= n) break;
+        tail.push(this.iconNode(this.items[idx], idx, animate, false));
+      }
+      if (p.right > 0) tail.push(this.chipNode(p.right, animate, 'chipR'));
+
+      if (tail.length) {
+        tail[0].classList.add('spacer');
+        nodes.push(...tail);
+      } else if (p.left > 0) {
+        nodes[nodes.length - 1].classList.add('spacer');
+      }
+    } else {
+      for (let i = 0; i < p.k; i++) {
+        nodes.push(this.iconNode(this.items[i], i, animate, i === 0));
+      }
+      if (p.right > 0) nodes.push(this.chipNode(p.right, animate, 'chipR'));
+    }
+
+    // 右锚点靠 .bar-track 的 row-reverse 自动镜像，DOM 顺序不用改
+    nodes.forEach(el => trackEl.appendChild(el));
+    this.chipHidden = p.right + p.left;
+    this.syncGuide();
+  },
+
+  /** 换字后文字宽度变了，重新算一次宽度 */
+  trimText() {
+    const p = this.plan();
+    const el = this.txtEl;
+    if (el) el.style.width = Math.round(Math.max(0, p.textW)) + 'px';
+    this.chipHidden = p.right + p.left;
+  },
+
+  chipNode(hidden, animate, id) {
+    const chip = document.createElement('div');
+    chip.className = 'chip' + (animate ? ' pop' : '');
+    chip.id = id || 'chip';
+    chip.dataset.count = hidden;
+    chip.textContent = '…+' + hidden;
+    return chip;
+  },
+
+  iconNode(res, idx, animate, isAnchor) {
     const el = document.createElement('div');
-    el.className = 'txt';
-    el.style.setProperty('--txt-w', Math.ceil(measure(text)) + 3 + 'px');
-
-    const s = document.createElement('span');
-    s.className = 't t-in';
-    s.textContent = text;
-    el.appendChild(s);
-
-    // 入场：内层自下升入
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => s.classList.remove('t-in'));
-    });
+    el.className = 'icon' + (animate ? ' pop' : '');
+    el.dataset.res = res;
+    el.dataset.idx = idx;
+    el.textContent = res;
+    // 整行一起升上来，不做逐个错峰
     return el;
   },
 
-  /** 已有文字元素里换字：旧字上移、新字自下升入 */
-  swapText(el, text) {
-    el.style.setProperty('--txt-w', Math.ceil(measure(text)) + 3 + 'px');
+  textNode(text, w, animate) {
+    const el = document.createElement('div');
+    el.className = 'txt';
+    el.style.width = Math.round(Math.max(0, w)) + 'px';
+    el.style.minWidth = '0';
 
+    const s = document.createElement('span');
+    s.className = 't' + (animate ? ' t-in' : '');
+    s.textContent = text;
+    el.appendChild(s);
+
+    this.txtEl = el;
+    if (animate) {
+      requestAnimationFrame(() => requestAnimationFrame(() => s.classList.remove('t-in')));
+    }
+    return el;
+  },
+
+  /** 同一锚点换字：旧字上移、新字自下升入 */
+  swapText(text) {
+    const el = this.txtEl;
+    if (!el) return;
     const old = el.querySelector('.t:not(.t-out)');
     const nu = document.createElement('span');
     nu.className = 't t-in';
     nu.textContent = text;
     el.appendChild(nu);
-
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        nu.classList.remove('t-in');
-        if (old) old.classList.add('t-out');
-      });
-    });
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      nu.classList.remove('t-in');
+      if (old) old.classList.add('t-out');
+    }));
     if (old) setTimeout(() => old.remove(), CONFIG.textDur + 80);
   },
 
-  highlight(index) {
-    this.icons.forEach((ic, i) => {
-      const el = this.iconEls.get(ic.id);
-      if (el) el.classList.toggle('hl', i === index);
-    });
+  /* ---------------- HUD 宽度约束 ---------------- */
+
+  /** 屏幕边缘 → 原版快捷栏左边界 的距离，再扣掉额外预留 */
+  hudRoom() {
+    const stage = document.getElementById('stage');
+    const hotbar = document.getElementById('hotbar');
+    const s = stage.getBoundingClientRect();
+    const h = hotbar.getBoundingClientRect();
+    const gap = CONFIG.anchor === 'right'
+      ? Math.round(h.right - s.left)          // 右侧：HUD 右边界 → 屏幕右边
+      : Math.round(h.left - s.left);          // 左侧
+    return Math.max(0, gap - CONFIG.reserve);
   },
 
-  unhighlight() {
-    this.iconEls.forEach(el => el.classList.remove('hl'));
+  /** 校验固定宽度是否还塞得下；超了就告警并把参考线标红 */
+  syncGuide() {
+    const room = this.hudRoom();
+    const fixed = CONFIG.width;
+    const ok = fixed + 4 <= room;             // 4 = 距边距
+
+    guideEl.style.left = (CONFIG.anchor === 'right' ? '' : room + 'px');
+    guideEl.style.right = (CONFIG.anchor === 'right' ? room + 'px' : '');
+    guideEl.classList.toggle('bad', !ok);
+    guideV.textContent = room + 'px';
+
+    if (!ok) {
+      warnEl.classList.add('on');
+      warnEl.textContent = `固定宽度 ${fixed}px 超过可用空间 ${room}px（屏幕边缘 → 原版 HUD，已扣预留 ${CONFIG.reserve}px）。`
+        + `游戏里会压到快捷栏，必须调小宽度或加大预留。`;
+    } else {
+      warnEl.classList.remove('on');
+    }
+    return ok;
   },
 
   log(name, msg, cls) {
@@ -809,44 +828,40 @@ function esc(s) {
    样式与控件
    ========================================================================== */
 function applyStyle() {
-  barEl.dataset.anchor = CONFIG.anchor;
-  trackEl.dataset.align = CONFIG.align;
-
   root.style.setProperty('--bar-a', CONFIG.opacity);
   root.style.setProperty('--bar-accent', CONFIG.accent);
-  root.style.setProperty('--bar-minw', CONFIG.minWidth + 'px');
+  root.style.setProperty('--bar-w', CONFIG.width + 'px');
   root.style.setProperty('--bar-bm', CONFIG.bottomMargin + 'px');
   root.style.setProperty('--t-enter-delay', CONFIG.enterDelay + 'ms');
   root.style.setProperty('--t-enter-dur', CONFIG.enterDur + 'ms');
   root.style.setProperty('--t-exit-dur', CONFIG.exitDur + 'ms');
   root.style.setProperty('--t-text', CONFIG.textDur + 'ms');
-  root.style.setProperty('--t-width', CONFIG.widthDur + 'ms');
-  root.style.setProperty('--gap', CONFIG.gap + 'px');
-  if (typeof InfoBar !== 'undefined') InfoBar.layout();
+  root.style.setProperty('--t-pop', CONFIG.popDur + 'ms');
+  document.getElementById('anchorSeg').querySelectorAll('button')
+    .forEach(b => b.classList.toggle('on', b.dataset.v === CONFIG.anchor));
+  if (typeof InfoBar !== 'undefined') { InfoBar.render(); InfoBar.syncGuide(); }
 }
 
 function syncControls() {
+  setRange('bw', CONFIG.width, CONFIG.width + 'px');
+  setRange('keep', CONFIG.keepMax, CONFIG.keepMax);
+  setRange('reserve', CONFIG.reserve, CONFIG.reserve + 'px');
   setRange('opacity', Math.round(CONFIG.opacity * 100), CONFIG.opacity.toFixed(2));
-  setRange('minw', CONFIG.minWidth, CONFIG.minWidth);
   setRange('bm', CONFIG.bottomMargin, CONFIG.bottomMargin);
   setRange('dwell', CONFIG.dwellMs, CONFIG.dwellMs);
   setRange('textdur', CONFIG.textDur, CONFIG.textDur);
-  setRange('widthdur', CONFIG.widthDur, CONFIG.widthDur);
+  setRange('popdur', CONFIG.popDur, CONFIG.popDur);
   setRange('delay', CONFIG.enterDelay, CONFIG.enterDelay);
-  setRange('enterdur', CONFIG.enterDur, CONFIG.enterDur);
-  setRange('exitdur', CONFIG.exitDur, CONFIG.exitDur);
   document.getElementById('accent').value = CONFIG.accent;
-  document.getElementById('anchorSeg').querySelectorAll('button')
-    .forEach(b => b.classList.toggle('on', b.dataset.v === CONFIG.anchor));
-  document.getElementById('alignSeg').querySelectorAll('button')
-    .forEach(b => b.classList.toggle('on', b.dataset.v === CONFIG.align));
   document.querySelectorAll('.sw')
     .forEach(x => x.classList.toggle('on', hexOf(x.style.background) === CONFIG.accent.toLowerCase()));
 }
 
 function setRange(id, raw, label) {
-  document.getElementById(id).value = raw;
-  document.getElementById(id + 'V').textContent = label;
+  const el = document.getElementById(id);
+  if (el) el.value = raw;
+  const out = document.getElementById(id + 'V');
+  if (out) out.textContent = label;
 }
 
 function hexOf(rgb) {
@@ -858,6 +873,7 @@ function hexOf(rgb) {
 function bindRange(id, fn, fmt) {
   const el = document.getElementById(id);
   const out = document.getElementById(id + 'V');
+  if (!el) return;
   el.addEventListener('input', () => {
     const v = Number(el.value);
     fn(v);
@@ -866,31 +882,25 @@ function bindRange(id, fn, fmt) {
   });
 }
 
-function bindSeg(id, key) {
-  const box = document.getElementById(id);
-  box.querySelectorAll('button').forEach(b => {
-    b.addEventListener('click', () => {
-      box.querySelectorAll('button').forEach(x => x.classList.remove('on'));
-      b.classList.add('on');
-      CONFIG[key] = b.dataset.v;
-      applyStyle();
-      InfoBar.log('init', `${key}=${b.dataset.v}`);
-    });
-  });
-}
-
-bindSeg('anchorSeg', 'anchor');
-bindSeg('alignSeg', 'align');
-
+bindRange('bw', v => CONFIG.width = v, v => v + 'px');
+bindRange('keep', v => CONFIG.keepMax = v, v => v);
+bindRange('reserve', v => CONFIG.reserve = v, v => v + 'px');
 bindRange('opacity', v => CONFIG.opacity = v / 100, v => (v / 100).toFixed(2));
-bindRange('minw', v => CONFIG.minWidth = v);
-bindRange('bm', v => CONFIG.bottomMargin = v);
-bindRange('dwell', v => CONFIG.dwellMs = v);
-bindRange('textdur', v => CONFIG.textDur = v);
-bindRange('widthdur', v => CONFIG.widthDur = v);
-bindRange('delay', v => CONFIG.enterDelay = v);
-bindRange('enterdur', v => CONFIG.enterDur = v);
-bindRange('exitdur', v => CONFIG.exitDur = v);
+bindRange('bm', v => CONFIG.bottomMargin = v, v => v);
+bindRange('dwell', v => CONFIG.dwellMs = v, v => v);
+bindRange('textdur', v => CONFIG.textDur = v, v => v);
+bindRange('popdur', v => CONFIG.popDur = v, v => v);
+bindRange('delay', v => CONFIG.enterDelay = v, v => v);
+
+document.getElementById('anchorSeg').querySelectorAll('button').forEach(b => {
+  b.addEventListener('click', () => {
+    CONFIG.anchor = b.dataset.v;
+    document.getElementById('anchorSeg').querySelectorAll('button').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    applyStyle();
+    InfoBar.log('config', 'anchor=' + CONFIG.anchor);
+  });
+});
 
 document.getElementById('accent').addEventListener('input', e => {
   CONFIG.accent = e.target.value;
@@ -900,12 +910,6 @@ document.getElementById('accent').addEventListener('input', e => {
 
 document.getElementById('guide').addEventListener('change', e => {
   document.body.classList.toggle('show-guide', e.target.checked);
-});
-
-document.getElementById('collapse').addEventListener('change', e => {
-  CONFIG.collapse = e.target.checked;
-  InfoBar.layout();
-  InfoBar.log('config', 'collapse=' + CONFIG.collapse);
 });
 
 ['#4da3ff', '#5ddc8a', '#ffcc4d', '#ff7a7a', '#c084fc', '#e2e8f0'].forEach((c, i) => {
@@ -924,62 +928,81 @@ document.getElementById('collapse').addEventListener('change', e => {
 });
 
 function num(id) { return Number(document.getElementById(id).value); }
+function val(id) { return document.getElementById(id).value.trim(); }
 
-/* ---------------- API 文档（含注释掉的部分） ---------------- */
+/* ---------------- 演示脚本 ---------------- */
+function demo(kind) {
+  if (kind === 'basic') {
+    InfoBar.show(['⭐', '🔥', '💎', '🍎']);
+    InfoBar.showText(0, '123');
+  } else if (kind === 'text') {
+    InfoBar.show(['⭐', '🔥', '💎', '🍎', '⚔️']);
+    InfoBar.showText(1, '延迟 32ms');
+  } else if (kind === 'many') {
+    InfoBar.show(20);
+    InfoBar.showText(0, '一大串文字撑满，看折叠');
+  }
+}
+
+/* ---------------- API 文档 ---------------- */
 function renderApiDoc() {
   apiDoc.innerHTML =
-`<span class="cm">// ===== 本版启用 =====</span>
+`<span class="cm">// 只挂在游戏内 HUD 上，任何 Screen（主菜单/设置）都不画</span>
 <span class="kw">InfoBar</span> bar = <span class="kw">InfoBar</span>.<span class="fn">init</span>(
         Anchor.<span class="kw">${CONFIG.anchor === 'left' ? 'BOTTOM_LEFT' : 'BOTTOM_RIGHT'}</span>,
-        <span class="st">${CONFIG.minWidth}</span>,        <span class="cm">// 最小宽度（内容多了会变宽）</span>
-        Align.<span class="kw">${CONFIG.align === 'left' ? 'LEFT' : 'RIGHT'}</span>,
-        <span class="st">0x${CONFIG.accent.replace('#', '').toUpperCase()}</span>);  <span class="cm">// 色带</span>
+        width   = <span class="st">${CONFIG.width}</span>,   <span class="cm">// 固定宽度，硬约束</span>
+        keepMax = <span class="st">${CONFIG.keepMax}</span>,   <span class="cm">// 有文字时异向保留的图标上限</span>
+        reserve = <span class="st">${CONFIG.reserve}</span>,   <span class="cm">// 额外预留，躲别的 mod HUD</span>
+        accent  = <span class="st">0x${CONFIG.accent.replace('#', '').toUpperCase()}</span>);
 
-bar.<span class="fn">show</span>(<span class="st">3</span>);   <span class="cm">// 放 3 个图标，条自下而上入场</span>
+bar.<span class="fn">show</span>(<span class="st">"⭐"</span>, <span class="st">"🔥"</span>, <span class="st">"💎"</span>, <span class="st">"🍎"</span>);   <span class="cm">// items[0] 最新</span>
 
-<span class="cm">// 核心：在某个图标后面显示一小会文字，随后复原</span>
-bar.<span class="fn">showText</span>(<span class="st">1</span>, <span class="st">"延迟 32ms"</span>);          <span class="cm">// 默认停留 ${CONFIG.dwellMs}ms</span>
-bar.<span class="fn">showText</span>(<span class="st">1</span>, <span class="st">"延迟 41ms"</span>, <span class="st">3000</span>);   <span class="cm">// 自定义停留时长</span>
+<span class="cm">// 在某图标后显示一小会文字，随后复原</span>
+bar.<span class="fn">showText</span>(<span class="st">0</span>, <span class="st">"123"</span>);              <span class="cm">// 默认停留 ${CONFIG.dwellMs}ms</span>
+bar.<span class="fn">showText</span>(<span class="st">"🔥"</span>, <span class="st">"123"</span>);           <span class="cm">// 也可按资源匹配</span>
+
+<span class="cm">// 换图标：按资源内容匹配，换完顶到列表最前（无平移动画）</span>
+bar.<span class="fn">change</span>(<span class="st">"⭐"</span>, <span class="st">"💎"</span>);               <span class="cm">// 纯换图标，不带动画</span>
+bar.<span class="fn">change</span>(<span class="st">"🔥"</span>, <span class="st">"⚔️"</span>, <span class="st">"123"</span>);        <span class="cm">// 换图标 + 挂文字</span>
+bar.<span class="fn">change</span>(<span class="st">"⭐"</span>, <span class="st">"💎"</span>, <span class="st">"12345"</span>);     <span class="cm">// 旧图标已在首位 → 图标不重播，只有文字升降</span>
+
 bar.<span class="fn">clearText</span>();                      <span class="cm">// 不等计时，立刻复原</span>
 bar.<span class="fn">delete</span>();                         <span class="cm">// 整条向下沉出</span>
 
-<span class="cm">// ===== 自动折叠（本版已启用） =====</span>
-bar.<span class="fn">collapse</span>(<span class="kw">${CONFIG.collapse}</span>);              <span class="cm">// 放不下就收成 …+N，默认开</span>
-<span class="cm">// 规则：露出的是连续前缀 0..k，…+N 恒在行尾，语义就是「后面还有 N 个」；</span>
-<span class="cm">//      k 不低于文字挂靠的图标（文字必须可见）；文字收走后折叠会自动展开。</span>
+<span class="cm">// ===== 已移除 =====</span>
+<span class="off">// insert(...)   列表不允许插队，只按刷新时间排序</span>
+<span class="off">// 左右平移 / 宽度伸缩动画 —— 位置直接跳变，刷新只做纵向且整行同时</span>
 
-<span class="cm">// ===== 以下暂时注释掉 =====</span>
-<span class="off">// bar.refresh();                  // 重新测量 / 重算</span>
-<span class="off">// bar.change(1, "新内容");         // 替换第 i 项（可传列表）</span>
-<span class="off">// bar.pop(-1);                    // 删最后一项</span>
-<span class="off">// bar.insert(0, "插入");           // 指定位置插入（-1 末尾）</span>
-<span class="off">// bar.show("A", "B", "C");        // 多资源逐条显示，每条 4s</span>
-<span class="off">// showInfo("存活 3 天", "在线 12 人");  // 一次性便捷入口</span>
+<span class="cm">// 折叠规则（宽度锁死，放不下就折）</span>
+<span class="cm">//   锚点左边的一律折进左端 …+L（贴左，因为确实在左边）</span>
+<span class="cm">//   尾部放不下的折进右端 …+R（贴右）</span>
+<span class="cm">//   两侧分开计数，位置与被折叠项的实际方位一致</span>
 
-<span class="cm">// 时间常量</span>
-dwell=<span class="st">${CONFIG.dwellMs}</span>ms textDur=<span class="st">${CONFIG.textDur}</span>ms widthDur=<span class="st">${CONFIG.widthDur}</span>ms
-enterDelay=<span class="st">${CONFIG.enterDelay}</span>ms enterDur=<span class="st">${CONFIG.enterDur}</span>ms exitDur=<span class="st">${CONFIG.exitDur}</span>ms`;
+<span class="cm">// 宽度预算：width + 4 ≤ 屏幕边缘 → 原版 HUD 的距离 − reserve</span>
+<span class="cm">// 当前：${CONFIG.width} + 4 ≤ ${InfoBar.hudRoom()} − ${CONFIG.reserve}</span>`;
 }
 
 /* 启动 */
 applyStyle();
 renderApiDoc();
-setInterval(renderApiDoc, 400);   // 参数变化时同步（轻量，不用事件挂满）
+setInterval(renderApiDoc, 400);
 
-// 舞台尺寸变化（窗口缩放 / GUI Scale 变化）必须重新排版，
-// 否则折叠判定还停在旧宽度上，会出现「明明放不下却全露」。
+// 舞台尺寸变化（窗口缩放 / GUI Scale）要重算，否则宽度预算还停在旧值
 if (typeof ResizeObserver !== 'undefined') {
   let lastW = 0;
   new ResizeObserver(() => {
     const w = document.getElementById('stage').clientWidth;
     if (w === lastW) return;
     lastW = w;
-    InfoBar.layout();
+    InfoBar.render();
+    InfoBar.syncGuide();
   }).observe(document.getElementById('stage'));
 }
-window.addEventListener('resize', () => InfoBar.layout());
+window.addEventListener('resize', () => { InfoBar.render(); InfoBar.syncGuide(); });
 
-InfoBar.log('ready', 'showText 预览就绪');
+// 自动演示一次，打开就能看到效果
+demo('many');
+InfoBar.log('ready', 'v3 预览就绪');
 </script>
 
 </body>
