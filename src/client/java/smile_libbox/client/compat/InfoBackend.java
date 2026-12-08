@@ -41,8 +41,16 @@ public final class InfoBackend implements Info.Backend {
 
 	/** 原版快捷栏宽度；它与「屏幕边缘 → 快捷栏」这段距离决定了宽度上限。 */
 	private static final int HOTBAR_WIDTH = 182;
-	/** 条与屏幕边缘的留白。 */
-	private static final int MARGIN = 4;
+	/**
+	 * 条与屏幕左右边缘的留白 —— <b>0 表示完全贴合边缘</b>。
+	 *
+	 * <p>贴边之后，色带就是屏幕上最外侧那道 2px 的线，条的底框也不必再为「离边缘
+	 * 还有几像素」留一条缝，整条看起来是镶在屏幕角上的，而不是浮在画面里。</p>
+	 *
+	 * <p>同一个值也参与宽度上限的计算（可用宽度要扣掉它），所以贴边之后
+	 * 可用宽度正好等于「屏幕边缘 → 原版快捷栏」那段距离，一像素都不浪费。</p>
+	 */
+	private static final int MARGIN = 0;
 	/**
 	 * 单行高度：正好吃掉通知栈让出来的那一条底边。
 	 *
@@ -66,6 +74,8 @@ public final class InfoBackend implements Info.Backend {
 	private static final int ACCENT_W = 2;
 	/** 距屏幕底部的距离：直接贴底，占满通知栈让出来的缝。 */
 	private static final int BOTTOM = 0;
+	/** 能画出来的最小宽度：再窄就没有意义，直接不画，避免压到快捷栏。 */
+	private static final int MIN_WIDTH = 24;
 
 	/**
 	 * 底框颜色：老版通知弹窗同款半透明黑。
@@ -175,9 +185,15 @@ public final class InfoBackend implements Info.Backend {
 			return;
 		}
 
-		// 宽度上限：先是使用方给的，再钳到「屏幕边缘 → 原版快捷栏」之内
+		// 宽度上限：先是使用方给的，再钳到「屏幕边缘 → 原版快捷栏」之内。
+		// 贴边（MARGIN = 0）之后这段可用宽度就是全部余量，一个像素都不留给边距。
 		int usable = (screenWidth - HOTBAR_WIDTH) / 2 - bar.reserve() - MARGIN;
-		int limit = Math.min(bar.width(), Math.max(40, usable));
+		// 窄屏 / reserve 给太多时根本没有可放的地方：宁可整条不画，
+		// 也不能用「至少 40」这种兜底反而压到快捷栏上。
+		if (usable < MIN_WIDTH) {
+			return;
+		}
+		int limit = Math.min(bar.width(), usable);
 		int inner = Math.max(16, limit - ACCENT_W - PAD_X * 2);
 
 		// 先排版，再按内容的实际宽度决定条有多长 —— 内容短条就短，
@@ -197,6 +213,11 @@ public final class InfoBackend implements Info.Backend {
 		}
 
 		int barW = ACCENT_W + PAD_X * 2 + contentW;
+		// 极端情况下（只有一个超长的 …+N、或屏幕刚好卡在边界）内容本身可能比
+		// 上限还宽一点点，这里再钳一次，保证条永远不会伸进快捷栏的地盘。
+		if (barW > limit) {
+			barW = limit;
+		}
 		int x = right ? screenWidth - MARGIN - barW : MARGIN;
 		int y = screenHeight - BOTTOM - ROW_H;
 
@@ -222,9 +243,11 @@ public final class InfoBackend implements Info.Backend {
 		int contentX = x + ACCENT_W + PAD_X;
 		int baseY = y + (ROW_H - CELL) / 2 + Math.round(offset);
 
-		// 滚动时内容会临时凸出条框（行高正好等于物品格高，没有余量），
-		// 裁一下才不至于漏到条外。裁不到就让它略微溢出，不影响可读性。
-		boolean clipped = offset != 0.0F && beginClip(graphics, x, y, x + barW, y + ROW_H);
+		// 一直裁到条的矩形之内，两个来源的溢出一起挡掉：
+		//   ① 滚动时内容临时凸出（行高正好等于物品格高，没有余量）
+		//   ② 极端窄屏下内容比被钳过的条框还宽
+		// 贴边之后这两点尤其要紧：漏出去的那一像素会直接落在屏幕边缘或压到快捷栏上。
+		boolean clipped = beginClip(graphics, x, y, x + barW, y + ROW_H);
 		try {
 			for (Cell cell : cells) {
 				drawCell(graphics, font, cell, contentX + cell.left, baseY, alpha);
