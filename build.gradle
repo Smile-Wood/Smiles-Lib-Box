@@ -65,13 +65,27 @@ def replaceMeta = [
 		version         : project.version,
 		minecraft_range : property('deps.minecraft_range'),
 		java_range      : property('deps.java_range'),
-		target_version  : mcVersion
+		target_version  : mcVersion,
+		// mixin 配置里的 compatibilityLevel 必须跟本节点的 Java 版本一致。
+		// 写死 JAVA_17 时 26.2（class 69 / Java 25）会被 Mixin 判定为
+		// 「类版本高于声明级别」，26.2 上注入会失效。
+		mixin_compat    : "JAVA_${javaRelease}"
 ]
 
 processResources {
 	inputs.properties(replaceMeta)
 
-	filesMatching(["fabric.mod.json", "libbox-target.txt"]) {
+	filesMatching(["fabric.mod.json", "libbox-target.txt", "*.mixins.json"]) {
+		expand(replaceMeta)
+	}
+}
+
+// splitEnvironmentSourceSets() 把客户端资源拆成独立任务，
+// 不做这一步的话 client 那份 mixins.json 会保留占位符原样进 jar。
+processClientResources {
+	inputs.properties(replaceMeta)
+
+	filesMatching(["*.mixins.json"]) {
 		expand(replaceMeta)
 	}
 }
