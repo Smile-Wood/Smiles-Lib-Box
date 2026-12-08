@@ -13,6 +13,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 
 import smile_libbox.api.hud.Info;
+import smile_libbox.api.ui.UiText;
 
 /**
  * {@link Info} 的渲染后端：把左下／右下那条窄栏画到 HUD 上。
@@ -338,7 +339,7 @@ public final class InfoBackend implements Info.Backend {
 
 		boolean textLive = bar.textVisible(now);
 		int textRowIndex = textLive ? bar.textIndex() : -1;
-		String text = textLive ? bar.text() : null;
+		UiText text = textLive ? bar.text() : null;
 
 		// 展开成 piece，并按 L/R 分组
 		List<Piece> main = new ArrayList<>();
@@ -410,7 +411,7 @@ public final class InfoBackend implements Info.Backend {
 	 * <p>返回的 {@code cells} 里 {@code left} 是相对该组左边缘的坐标；
 	 * 组本身由调用方决定贴哪一边。</p>
 	 */
-	private GroupGroup groupLayout(List<Piece> pieces, int anchorIdx, String text,
+	private GroupGroup groupLayout(List<Piece> pieces, int anchorIdx, UiText text,
 			Object font, int avail) {
 		GroupGroup out = new GroupGroup();
 		if (pieces.isEmpty()) {
@@ -491,24 +492,28 @@ public final class InfoBackend implements Info.Backend {
 			p.width = CELL;
 			return p;
 		}
-		String text;
-		if (raw instanceof Component component) {
-			text = component.getString();
+		// 资源本身也可以是 UiText（翻译键 / 带点击事件的 JSON）
+		UiText text;
+		if (raw instanceof UiText uiText) {
+			text = uiText;
+		} else if (raw instanceof Component component) {
+			text = UiText.literal(component.getString());
 		} else {
-			text = String.valueOf(raw);
+			text = UiText.literal(String.valueOf(raw));
 		}
 		if (text.isEmpty()) {
 			return null;
 		}
 		Piece p = new Piece();
-		p.text = Component.literal(text);
+		p.text = VersionedScreen.toComponent(text);
 		p.width = widthOf(font, p.text);
 		return p;
 	}
 
-	private Cell textCell(String text, Object font) {
+	/** 把 {@link UiText} 变成可绘制的 Cell：三种形态都交给 toComponent 落地。 */
+	private Cell textCell(UiText text, Object font) {
 		Cell c = new Cell();
-		c.text = Component.literal(text);
+		c.text = VersionedScreen.toComponent(text);
 		c.width = widthOf(font, c.text);
 		return c;
 	}

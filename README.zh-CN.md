@@ -54,7 +54,7 @@
 | `ui.ConfigSpec` / `ConfigScreen` | 配置页以纯数据描述，由库用原版 widget 渲染 |
 | `ui.ConfigLayout` / `ConfigValues` | JSON 路线，得到同一个 `ConfigSpec` |
 | `ui.UiHost#tooltip` / `#tooltipLines` | 原版 tooltip，可逐行上色 |
-| `notify.Notifications` | 弹出消息栈：`show` / `render` / `clear` |
+| `notify.Notifications` | 弹出消息栈：`show` / `showComponent` / `showTranslated` / `clear` |
 | `hud.Info` | 游戏内 HUD 信息条：`create` / `show` / `showText` / `change` / `feed` / `delete` |
 
 ## 游戏内 HUD 信息条（`hud.Info`）
@@ -124,12 +124,29 @@ bar.feed(() -> List.of("存活 3 天", Info.R, stack(GOLD_INGOT), "在线 12 人
 | 滑块 + 数字框 | `slider(...)` | `"type": "slider"` |
 | 仅输入框 | `number(...)` / `slider(...).last().boxOnly()` | `"type": "number"` 或 `"boxOnly": true` |
 | **仅滑块** | `sliderOnly(...)` / `slider(...).last().sliderOnly()` | `"type": "sliderOnly"` 或 `"sliderOnly": true` |
-| **循环按钮** | `cycle(key, label, tooltip, Map<Integer,String>, value, default, save)` | `"type": "cycle"` + `"options": {"1234": "mod.key"}` |
-| 字符串循环 | `cycleString(key, label, tooltip, Map<String,String>, value, default, save)` | 同上，但 key 不是数字 |
+| **循环按钮** | `cycle(key, label, tooltip, Map<Integer,UiText>, value, default, save)` | `"type": "cycle"` + `"options": {"1234": "mod.key"}` |
+| 字符串循环 | `cycleString(key, label, tooltip, Map<String,UiText>, value, default, save)` | 同上，但 key 不是数字 |
 | 文本框 | `string(...)` | `"type": "string"` |
 | 说明 / 动作 | `text(...)` / `action(...)` | `"type": "text"` / `"type": "action"` |
 
-循环按钮字典：**key 是写进配置的值**（1234 这类整数，或字符串），**value 是翻译键**，建页面时取一次文字。左键按 `LinkedHashMap` 的插入顺序向后翻，右键向前翻；字典顺序不会被数值排序改变。
+循环按钮字典：**key 是写进配置的值**（1234 这类整数，或字符串），**value 是文字**（`UiText`，通常是 `UiText.translate(...)`）。左键按 `LinkedHashMap` 的插入顺序向后翻，右键向前翻；字典顺序不会被数值排序改变。
+
+## 文字：`UiText` 与 `Component` 的关系
+
+MC / Fabric 的界面 API 本来就用文本组件（`Component`），本库**不重新发明一套**。之所以还多一个 `smile_libbox.api.ui.UiText`，只有一个原因：配置界面（`ConfigScreen`）住在纯 Java 层，它要在**还不知道当前语言**的时候测量标签列宽、折行、截断 —— 那里不能出现 `Component` 类型，否则依赖方的 jar 就绑死在某个游戏版本上了。
+
+`UiText` 只是一个**能跨过纯 Java 边界的文本组件载体**，四种形态对应原版四种常见写法：
+
+```java
+UiText.component(Component.translatable("my_mod.opt"))   // 已有组件 → 原样透传，一个字段都不改
+UiText.translate("my_mod.opt", arg)                      // 翻译键 + 参数
+UiText.literal("原文")                                    // 原样显示，不解析 %s
+UiText.json("{\"text\":\"点我\",\"clickEvent\":{...}}")     // 完整文本组件 JSON
+```
+
+到客户端只转换一次（`VersionedScreen.toComponent`）：字面量走 `Component.literal`、翻译键走 `Component.translatable`、JSON 走版本对应的反序列化、**现成组件直接原样返回**。于是点击事件、悬停事件、渐变颜色这些只有文本组件才有的能力，在按钮、页签、标签、tooltip、通知、HUD 信息条上都能用。
+
+各入口也都有直通 `Component` 的快捷方法：`Notifications.showComponent(...)`、`Info.showComponent(...)`。
 
 条件 tooltip —— 任何带值的行都能声明，循环按钮也可以：
 

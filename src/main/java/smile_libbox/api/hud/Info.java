@@ -5,6 +5,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.function.Supplier;
 
+import smile_libbox.api.ui.UiText;
+
 /**
  * 游戏内 HUD 信息条：贴屏幕左下／右下的一条窄栏，用来显示「资源 + 一小段文字」。
  *
@@ -83,7 +85,7 @@ public final class Info {
 	private long lastFeedPollAt;
 	private long feedPollMs = 100L;
 
-	private String text;
+	private UiText text;
 	private int textIndex = -1;
 	private long textUntilAt;
 	private boolean feedMode;
@@ -178,13 +180,15 @@ public final class Info {
 	 *
 	 * <p>索引按「资源在列表里的位置」算；同一个位置再次调用是原地换字
 	 * （旧字上移、新字自下升入），不会整行重排。</p>
+	 *
+	 * <p>文字可以是字面量、翻译键或完整文本组件 JSON（见 {@link UiText}）。</p>
 	 */
-	public Info showText(int index, String text) {
+	public Info showText(int index, UiText text) {
 		return showText(index, text, DEFAULT_DWELL_MS);
 	}
 
-	public Info showText(int index, String text, int dwellMs) {
-		if (text == null || items.isEmpty()) {
+	public Info showText(int index, UiText text, int dwellMs) {
+		if (text == null || text.isEmpty() || items.isEmpty()) {
 			return this;
 		}
 		this.textIndex = Math.max(0, Math.min(index, items.size() - 1));
@@ -195,9 +199,33 @@ public final class Info {
 		return this;
 	}
 
+	/** 纯文本版，等价于 {@code showText(index, UiText.literal(text))}。 */
+	public Info showText(int index, String text) {
+		return showText(index, UiText.literal(text));
+	}
+
+	/** 纯文本版，带停留时长。 */
+	public Info showText(int index, String text, int dwellMs) {
+		return showText(index, UiText.literal(text), dwellMs);
+	}
+
 	/** 按资源内容找锚点；找不到时退化成第 0 位。 */
-	public Info showText(Object anchorResource, String text) {
+	public Info showText(Object anchorResource, UiText text) {
 		return showText(indexOf(anchorResource), text);
+	}
+
+	/** 纯文本版按资源找锚点。 */
+	public Info showText(Object anchorResource, String text) {
+		return showText(anchorResource, UiText.literal(text));
+	}
+
+	/**
+	 * 直接传一个现成的 {@code Component}（原版 API 的常规形态）。
+	 *
+	 * @param component 任意版本的 {@code net.minecraft.network.chat.Component}
+	 */
+	public Info showComponent(int index, Object component) {
+		return showText(index, UiText.component(component));
 	}
 
 	/**
@@ -209,10 +237,20 @@ public final class Info {
 	 * @return this，找不到旧资源时原样返回
 	 */
 	public Info change(Object oldResource, Object newResource) {
-		return change(oldResource, newResource, null);
+		return this.changeOn(oldResource, newResource, null);
 	}
 
+	/** 纯文本版：{@code text} 当字面量。 */
 	public Info change(Object oldResource, Object newResource, String text) {
+		return this.changeOn(oldResource, newResource, text == null ? null : UiText.literal(text));
+	}
+
+	/** 文本组件版：可以给翻译键或带点击事件的 JSON。 */
+	public Info changeText(Object oldResource, Object newResource, UiText text) {
+		return this.changeOn(oldResource, newResource, text);
+	}
+
+	private Info changeOn(Object oldResource, Object newResource, UiText text) {
 		if (newResource == null) {
 			return this;
 		}
@@ -309,7 +347,7 @@ public final class Info {
 	}
 
 	/** 库内部使用：当前文字；没有则为 null。 */
-	public String text() {
+	public UiText text() {
 		return text;
 	}
 

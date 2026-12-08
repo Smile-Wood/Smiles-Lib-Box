@@ -8,39 +8,53 @@ package smile_libbox.api.ui;
  * 你需要开启 XXX」。整条同色的 {@link UiHost#tooltip(int, int, java.util.List, int)}
  * 表达不了这种情况。</p>
  *
+ * <p>文字本身是 {@link UiText}，所以一行提示也可以是翻译键，或者带点击事件的
+ * 文本组件（比如「去设置里打开」直接点开某个页面）。</p>
+ *
  * <p>纯 Java 值对象，不含任何 MC 类型；颜色是 ARGB，{@code 0} 表示跟随原版默认色。</p>
  */
 public final class UiTooltip {
 
-	/** 已经翻译好的文字。 */
-	public final String text;
+	/** 这一行的文字。 */
+	public final UiText text;
 	/** ARGB；{@code 0} = 原版 tooltip 默认文字色。 */
 	public final int argb;
-	/**
-	 * MC 文本组件的 JSON 串（可选）。
-	 *
-	 * <p>非空时由库的客户端适配层按游戏版本解析成 {@code Component}：
-	 * 1.20.x 用 {@code Component.Serializer}，1.21.8+ 用 {@code ComponentSerialization.CODEC}。
-	 * 解析失败时退化为普通文字行，界面不会因此崩。</p>
-	 */
-	public final String componentJson;
 
-	private UiTooltip(String text, int argb, String componentJson) {
-		this.text = text == null ? "" : text;
+	private UiTooltip(UiText text, int argb) {
+		this.text = UiText.orEmpty(text);
 		this.argb = argb;
-		this.componentJson = componentJson;
 	}
 
+	public static UiTooltip of(UiText text) {
+		return new UiTooltip(text, 0);
+	}
+
+	/** 纯文本版，等价于 {@code of(UiText.of(text))}。 */
 	public static UiTooltip of(String text) {
-		return new UiTooltip(text, 0, null);
+		return new UiTooltip(UiText.of(text), 0);
 	}
 
+	public static UiTooltip colored(UiText text, int argb) {
+		return new UiTooltip(text, argb);
+	}
+
+	/** 纯文本版带颜色。 */
 	public static UiTooltip colored(String text, int argb) {
-		return new UiTooltip(text, argb, null);
+		return new UiTooltip(UiText.of(text), argb);
 	}
 
-	/** 一行 MC 文本组件（传 JSON 字符串，如 {@code {"text":"提示","color":"red"}}）。 */
+	/** 一行完整文本组件 JSON（{@code {"text":...,"clickEvent":{...}}}）。 */
 	public static UiTooltip json(String componentJson) {
-		return new UiTooltip("", 0, componentJson);
+		return new UiTooltip(UiText.json(componentJson), 0);
+	}
+
+	/** 一行翻译键。 */
+	public static UiTooltip translate(String key, Object... args) {
+		return new UiTooltip(UiText.translate(key, args), 0);
+	}
+
+	/** 「大概会显示成什么」—— 日志与降级用；翻译键返回键名、JSON 返回原文。 */
+	public String plainText() {
+		return this.text.plain();
 	}
 }

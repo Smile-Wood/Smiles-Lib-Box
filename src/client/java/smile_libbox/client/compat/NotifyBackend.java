@@ -11,6 +11,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
 import smile_libbox.api.notify.Notifications;
+import smile_libbox.api.ui.UiText;
 
 /**
  * {@link Notifications} 的渲染后端：左下角通知栈 + 动画，按每个游戏版本编译。
@@ -101,12 +102,15 @@ public final class NotifyBackend implements Notifications.Backend {
 	}
 
 	@Override
-	public void show(Component text, int durationMs) {
-		if (text == null) {
+	public void show(UiText text, int durationMs) {
+		if (text == null || text.isEmpty()) {
 			return;
 		}
 		long now = System.currentTimeMillis();
-		Entry entry = new Entry(text, now, durationMs <= 0 ? DWELL_MS : durationMs);
+		// 三种形态在入口处一次转成 Component：翻译键在此刻按当前语言解析，
+		// JSON 里的 clickEvent / hoverEvent 也在这里落地（悬停超链接、点击开页面）。
+		Component component = VersionedScreen.toComponent(text);
+		Entry entry = new Entry(component, now, durationMs <= 0 ? DWELL_MS : durationMs);
 		ENTRIES.add(0, entry);
 		dropOverflow(now);
 	}

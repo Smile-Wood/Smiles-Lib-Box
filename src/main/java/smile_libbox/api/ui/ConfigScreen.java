@@ -150,7 +150,7 @@ public final class ConfigScreen implements UiScreen {
 	/** 底部那一行里已经摆好的一项（含最终矩形，悬停与 tooltip 都用它）。 */
 	private final List<Placed> bottomPlaced = new ArrayList<>();
 	/** 底部按钮上一次的文字 / 禁用态，只在真的变了才写控件。 */
-	private final Map<Integer, String> buttonLabelCache = new HashMap<>();
+	private final Map<Integer, UiText> buttonLabelCache = new HashMap<>();
 	private final Map<Integer, Boolean> buttonEnabledCache = new HashMap<>();
 	private int doneId = -1;
 	private int resetAllId = -1;
@@ -202,7 +202,7 @@ public final class ConfigScreen implements UiScreen {
 	}
 
 	@Override
-	public String title() {
+	public UiText title() {
 		return this.spec.title;
 	}
 
@@ -337,7 +337,7 @@ public final class ConfigScreen implements UiScreen {
 		margin = Math.max(margin, LIST_RIGHT_INSET + SCROLLBAR_WIDTH + RESET_TO_SCROLLBAR_GAP);
 
 		this.rightEdge = w - margin;
-		this.resetWidth = this.host.textWidth(Ui.tr(RESET_KEY)) + RESET_PADDING;
+		this.resetWidth = this.host.textWidth(UiText.translate(RESET_KEY)) + RESET_PADDING;
 
 		// 不要重置键时，控件列一直顶到右端：滑条变长、切换键跟着右移，
 		// 不会在右边留一块没用的空白（旧版是 CONTROL + 缺口 + RESET 三段式）。
@@ -378,7 +378,7 @@ public final class ConfigScreen implements UiScreen {
 		int width = 0;
 		for (ConfigSpec.Page page : this.spec.pages) {
 			for (ConfigSpec.Row row : page.rows) {
-				if (row.kind == ConfigSpec.Kind.TEXT || row.label == null) {
+				if (row.kind == ConfigSpec.Kind.TEXT || row.label == null || row.label.isEmpty()) {
 					continue;
 				}
 				width = Math.max(width, this.host.textWidth(row.label));
@@ -419,7 +419,7 @@ public final class ConfigScreen implements UiScreen {
 		int y = TAB_TOP;
 		for (int i = 0; i < this.spec.pages.size(); i++) {
 			int index = i;
-			String label = this.spec.pages.get(i).title;
+			UiText label = this.spec.pages.get(i).title;
 
 			if (x + width > this.host.width() - LIST_X) {
 				x = LIST_X;
@@ -463,7 +463,7 @@ public final class ConfigScreen implements UiScreen {
 			switch (row.kind) {
 				case TOGGLE: {
 					slot.mainId = this.host.button(controlX, 0, this.configWidth, WIDGET_H,
-							row.booleanValue ? Ui.tr("smile_libbox.gui.on") : Ui.tr("smile_libbox.gui.off"),
+							row.booleanValue ? UiText.translate("smile_libbox.gui.on") : UiText.translate("smile_libbox.gui.off"),
 							() -> this.toggle(row, slot));
 					break;
 				}
@@ -529,7 +529,7 @@ public final class ConfigScreen implements UiScreen {
 			}
 			if (this.spec.showReset && row.resettable()) {
 				slot.resetId = this.host.button(resetX, 0, this.resetWidth, WIDGET_H,
-						Ui.tr(RESET_KEY), () -> this.resetRow(row, slot));
+						UiText.translate(RESET_KEY), () -> this.resetRow(row, slot));
 				// 出生就是默认值的行，重置键一开始就该是灰的
 				this.refreshResetState(row, slot);
 			}
@@ -546,12 +546,12 @@ public final class ConfigScreen implements UiScreen {
 		}
 	}
 
-	private String actionLabel(ConfigSpec.Row row) {
+	private UiText actionLabel(ConfigSpec.Row row) {
 		if (row.buttonLabel == null) {
-			return "…";
+			return UiText.literal("…");
 		}
-		String text = row.buttonLabel.get();
-		return text == null ? "…" : text;
+		UiText text = row.buttonLabel.get();
+		return text == null || text.isEmpty() ? UiText.literal("…") : text;
 	}
 
 	/**
@@ -570,17 +570,17 @@ public final class ConfigScreen implements UiScreen {
 
 		int cursor = this.rightEdge;
 		if (this.spec.showDone) {
-			String label = this.spec.doneLabel == null || this.spec.doneLabel.isEmpty()
-					? Ui.tr(DONE_KEY) : this.spec.doneLabel;
+			UiText label = this.spec.doneLabel == null || this.spec.doneLabel.isEmpty()
+					? UiText.translate(DONE_KEY) : this.spec.doneLabel;
 			int width = Math.max(60, this.host.textWidth(label) + 20);
 			this.doneId = this.host.button(cursor - width, y, width, BOTTOM_H, label,
 					this::pressDone);
 			cursor -= width + BOTTOM_GAP;
 		}
 		if (this.spec.showReset) {
-			int width = Math.max(50, this.host.textWidth(Ui.tr(RESET_ALL_KEY)) + 16);
+			int width = Math.max(50, this.host.textWidth(UiText.translate(RESET_ALL_KEY)) + 16);
 			this.resetAllId = this.host.button(cursor - width, y, width, BOTTOM_H,
-					Ui.tr(RESET_ALL_KEY), this::resetAll);
+					UiText.translate(RESET_ALL_KEY), this::resetAll);
 			cursor -= width + BOTTOM_GAP;
 		}
 		int systemLeft = cursor;
@@ -593,11 +593,12 @@ public final class ConfigScreen implements UiScreen {
 		// 老式页脚（库自己从左往右排，仍给旧代码留着）
 		int x = LIST_X;
 		for (ConfigSpec.Footer footer : page.footers) {
-			int width = Math.max(40, this.host.textWidth(footer.label.get()) + 16);
+			UiText footerLabel = footer.labelText();
+			int width = Math.max(40, this.host.textWidth(footerLabel) + 16);
 			if (x + width > systemLeft) {
 				break;
 			}
-			int id = this.host.button(x, y, width, BOTTOM_H, footer.label.get(), footer.onClick);
+			int id = this.host.button(x, y, width, BOTTOM_H, footerLabel, footer.onClick);
 			if (footer.enabled != null) {
 				this.host.buttonEnabled(id, Boolean.TRUE.equals(footer.enabled.get()));
 			}
@@ -633,7 +634,7 @@ public final class ConfigScreen implements UiScreen {
 				continue;
 			}
 			int width = Math.max(ConfigSpec.Bottom.MIN_BUTTON_WIDTH,
-					this.host.textWidth(item.label()) + ConfigSpec.Bottom.BUTTON_PADDING);
+					this.host.textWidth(item.labelText()) + ConfigSpec.Bottom.BUTTON_PADDING);
 			int bx;
 			if (item.align == ConfigSpec.Bottom.Align.RIGHT) {
 				bx = Math.max(leftEnd, rightStart - width);
@@ -645,14 +646,14 @@ public final class ConfigScreen implements UiScreen {
 				leftEnd = bx + width + ConfigSpec.Bottom.GAP;
 			}
 			int id = this.host.button(bx, this.bottomTop, width, BOTTOM_H,
-					item.label(), item.onClick);
+					item.labelText(), item.onClick);
 			this.host.buttonEnabled(id, item.enabled());
 			this.bottomPlaced.add(new Placed(item, id, bx, this.bottomTop, width, BOTTOM_H));
 		}
 
 		// 文字项：按当前文字宽占位，排不下就靠 fit 截断（宽度记在 Placed.width 里）
 		for (ConfigSpec.Item item : texts) {
-			String text = item.label();
+			UiText text = item.labelText();
 			int textWidth = text.isEmpty() ? 0 : this.host.textWidth(text);
 			int tx;
 			int available;
@@ -688,20 +689,20 @@ public final class ConfigScreen implements UiScreen {
 		for (int i = 0; i < this.footerIds.size() && i < this.footerRefs.size(); i++) {
 			ConfigSpec.Footer footer = this.footerRefs.get(i);
 			int id = this.footerIds.get(i);
-			this.applyButton(id, footer.label.get(),
+			this.applyButton(id, footer.labelText(),
 					footer.enabled == null || Boolean.TRUE.equals(footer.enabled.get()));
 		}
 		for (Placed placed : this.bottomPlaced) {
 			if (placed.id < 0) {
 				continue;
 			}
-			this.applyButton(placed.id, placed.item.label(), placed.item.enabled());
+			this.applyButton(placed.id, placed.item.labelText(), placed.item.enabled());
 		}
 	}
 
 	/** 只在值真的变了时才写控件，避免每帧重建按钮文字。 */
-	private void applyButton(int id, String label, boolean enabled) {
-		String text = label == null ? "" : label;
+	private void applyButton(int id, UiText label, boolean enabled) {
+		UiText text = UiText.orEmpty(label);
 		if (!text.equals(this.buttonLabelCache.get(id))) {
 			this.buttonLabelCache.put(id, text);
 			this.host.buttonText(id, text);
@@ -719,13 +720,13 @@ public final class ConfigScreen implements UiScreen {
 			if (placed.item.kind != ConfigSpec.Bottom.Kind.TEXT) {
 				continue;
 			}
-			String text = placed.item.label();
+			UiText text = placed.item.labelText();
 			// 这一行已经被按钮占满时不画，免得压到系统按钮上
 			if (text.isEmpty() || placed.width <= 0) {
 				continue;
 			}
-			String shown = c.fit(text, placed.width);
-			c.text(shown, placed.x, placed.y,
+			// fit 不裁 JSON：文本组件里的点击事件不能被截断成半个 JSON
+			c.text(c.fit(text, placed.width), placed.x, placed.y,
 					placed.item.argb == 0 ? 0xFFE6E6E6 : placed.item.argb, false);
 		}
 	}
@@ -1107,7 +1108,7 @@ public final class ConfigScreen implements UiScreen {
 		}
 		if (slot.mainId >= 0) {
 			this.host.buttonText(slot.mainId,
-					row.booleanValue ? Ui.tr("smile_libbox.gui.on") : Ui.tr("smile_libbox.gui.off"));
+					row.booleanValue ? UiText.translate("smile_libbox.gui.on") : UiText.translate("smile_libbox.gui.off"));
 		}
 		this.refreshResetState(row, slot);
 		// 前置项被拨动：所有指着它的从属行要跟着改可用状态
@@ -1179,7 +1180,7 @@ public final class ConfigScreen implements UiScreen {
 		if (slot.row.kind == ConfigSpec.Kind.TOGGLE) {
 			if (slot.mainId >= 0) {
 				this.host.buttonText(slot.mainId, slot.row.booleanValue
-						? Ui.tr("smile_libbox.gui.on") : Ui.tr("smile_libbox.gui.off"));
+						? UiText.translate("smile_libbox.gui.on") : UiText.translate("smile_libbox.gui.off"));
 			}
 			return;
 		}
@@ -1262,7 +1263,7 @@ public final class ConfigScreen implements UiScreen {
 			int maxLines = Math.max(1, (slot.height - 2) / TEXT_LINE_H);
 			int y = slot.y + 2;
 			int line = 0;
-			for (String text : c.wrap(row.label == null ? "" : row.label, this.availableLabelWidth())) {
+			for (UiText text : c.wrap(row.label, this.availableLabelWidth())) {
 				if (line++ >= maxLines) {
 					break;
 				}
@@ -1272,7 +1273,8 @@ public final class ConfigScreen implements UiScreen {
 			return;
 		}
 		int textY = slot.y + (slot.height - 8) / 2;
-		String label = c.fit(row.label == null ? "" : row.label, this.labelWidth);
+		// fit 不裁 JSON：标签里的点击事件不能被截成半个 JSON
+		UiText label = c.fit(row.label, this.labelWidth);
 		// 从属项被禁用时标签跟着变暗，和控件一起表达「这一行现在不管用」
 		c.text(label, LIST_X, textY, slot.available ? 0xFFE6E6E6 : 0xFF7F7F7F, false);
 	}
@@ -1331,7 +1333,7 @@ public final class ConfigScreen implements UiScreen {
 				continue;
 			}
 			if (inRect(mouseX, mouseY, placed.x, placed.y, placed.width, placed.height)) {
-				h.tooltip(mouseX, mouseY, List.of(placed.item.disabledTipText()));
+				h.tooltipText(mouseX, mouseY, List.of(placed.item.disabledTipText()));
 				return;
 			}
 		}
@@ -1344,10 +1346,10 @@ public final class ConfigScreen implements UiScreen {
 			if (hovered.row.tooltip != null && !hovered.row.tooltip.isEmpty()) {
 				tips.add(UiTooltip.of(hovered.row.tooltip));
 			}
-			String parent = hovered.row.requires == null || hovered.row.requires.label == null
-					? "" : hovered.row.requires.label;
+			UiText parent = hovered.row.requires == null
+					? UiText.EMPTY : hovered.row.requires.label;
 			tips.add(UiTooltip.colored(
-					Ui.tr("smile_libbox.gui.requires", parent), NUMBER_TEXT_BAD));
+					UiText.translate("smile_libbox.gui.requires", parent.plain()), NUMBER_TEXT_BAD));
 			h.tooltipLines(mouseX, mouseY, tips);
 			return;
 		}
@@ -1363,7 +1365,7 @@ public final class ConfigScreen implements UiScreen {
 			// 输入框上只在内容非法时给**一行原因**（合法时什么都不弹，免得挡住正在键入的字）；
 			// 提示已经由左下角通知负责，这里只补「为什么不行」
 			if (overNumber && !slot.numberValid) {
-				h.tooltip(mouseX, mouseY, this.numberReason(slot), NUMBER_TEXT_BAD);
+				h.tooltipText(mouseX, mouseY, this.numberReason(slot), NUMBER_TEXT_BAD);
 				return;
 			}
 		}
@@ -1371,8 +1373,9 @@ public final class ConfigScreen implements UiScreen {
 		// 字符串输入框：内容不合法且鼠标停在框上时，同样只给一行原因
 		if (hovered != null && hovered.stringError != null
 				&& this.overControl(mouseX, mouseY, hovered)) {
-			h.tooltip(mouseX, mouseY,
-					List.of(Ui.tr("smile_libbox.gui.number.bad_string", hovered.row.regexName())),
+			h.tooltipText(mouseX, mouseY,
+					List.of(UiText.translate("smile_libbox.gui.number.bad_string",
+							hovered.row.regexName().plain())),
 					NUMBER_TEXT_BAD);
 			return;
 		}
@@ -1381,10 +1384,9 @@ public final class ConfigScreen implements UiScreen {
 		// 它是控件自己的提示，不跟标签的说明文字混在一起 —— 标签区显示的是「这一项是干什么的」，
 		// 控件区显示的是「当前这个值意味着什么」，两者各管一处，不会拼成一个长条。
 		if (hovered != null && this.overControl(mouseX, mouseY, hovered)) {
-			String componentJson = hovered.row.tooltipForCurrent();
-			if (componentJson != null) {
-				h.tooltipLines(mouseX, mouseY,
-						List.of(UiTooltip.json(componentJson)));
+			UiText tip = hovered.row.tooltipForCurrent();
+			if (tip != null && !tip.isEmpty()) {
+				h.tooltipLines(mouseX, mouseY, List.of(UiTooltip.of(tip)));
 				return;
 			}
 		}
@@ -1396,7 +1398,7 @@ public final class ConfigScreen implements UiScreen {
 		if (mouseX < LIST_X || mouseX > LIST_X + this.labelWidth) {
 			return;
 		}
-		h.tooltip(mouseX, mouseY, List.of(hovered.row.tooltip));
+		h.tooltipText(mouseX, mouseY, List.of(hovered.row.tooltip));
 	}
 
 	private static boolean inRect(double x, double y, int left, int top, int width, int height) {
@@ -1454,13 +1456,14 @@ public final class ConfigScreen implements UiScreen {
 	 *   <li>是数字但越界 →「不合法的数字！仅支持{min}~{max}之间的数据」。</li>
 	 * </ul>
 	 */
-	private List<String> numberReason(Slot slot) {
+	private List<UiText> numberReason(Slot slot) {
 		ConfigSpec.Row row = slot.row;
 		if ("range_error".equals(slot.numberError)) {
-			return List.of(Ui.tr("smile_libbox.gui.number.bad_range",
+			return List.of(UiText.translate("smile_libbox.gui.number.bad_range",
 					String.valueOf(row.min), String.valueOf(row.max)));
 		}
-		return List.of(Ui.tr("smile_libbox.gui.number.bad_string", row.regexName()));
+		return List.of(UiText.translate("smile_libbox.gui.number.bad_string",
+				row.regexName().plain()));
 	}
 
 	// ------------------------------------------------------------------ 排版与滚动

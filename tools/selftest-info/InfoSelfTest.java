@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import smile_libbox.api.hud.Info;
+import smile_libbox.api.ui.UiText;
 
 /**
  * {@link Info} 的纯逻辑自检：不需要游戏，{@code ./gradlew :1.20.1:test} 就能跑。
@@ -36,6 +37,7 @@ public final class InfoSelfTest {
 		testTextExpires();
 		testWidthIsHardLimit();
 		testUnknownResourceNoop();
+		testUiText();
 
 		System.out.println();
 		System.out.println(failed == 0
@@ -80,7 +82,8 @@ public final class InfoSelfTest {
 		Info bar = Info.create(Info.Anchor.LEFT, 120);
 		bar.show("A", "B", "C");
 		bar.change("B", "X", "123");
-		check("change 带文字时挂上文字", "123".equals(bar.text()), String.valueOf(bar.text()));
+		check("change 带文字时挂上文字", "123".equals(bar.text().plain()),
+				String.valueOf(bar.text()));
 		check("change 带文字时锚点是 0", bar.textIndex() == 0, String.valueOf(bar.textIndex()));
 		long scrollBefore = bar.scrollRev();
 		bar.change("A", "Y");
@@ -137,6 +140,44 @@ public final class InfoSelfTest {
 		bar.change("不存在", "X");
 		check("change 找不到旧资源时不动列表", list(bar).equals(Arrays.asList("A", "B")),
 				list(bar).toString());
+	}
+
+	/**
+	 * {@link UiText} 三种形态与 {@code of} 的智能判定。
+	 *
+	 * <p>重点是 {@code of} 绝不把普通字符串当翻译键 —— 猜错会让本该原样显示的
+	 * 文本变成「缺失翻译」，这类问题在界面上极难自查。</p>
+	 */
+	private static void testUiText() {
+		check("literal 原样保存", UiText.literal("abc").value.equals("abc"));
+		check("literal 形态正确", UiText.literal("abc").kind == UiText.Kind.LITERAL);
+		check("translate 形态正确",
+				UiText.translate("a.b").kind == UiText.Kind.TRANSLATABLE);
+		check("translate 保留参数",
+				UiText.translate("a.b", "x", "y").args.length == 2);
+		check("json 形态正确",
+				UiText.json("{\"text\":\"x\"}").kind == UiText.Kind.JSON);
+		check("of 把 { 开头当 JSON",
+				UiText.of("{\"text\":\"x\"}").kind == UiText.Kind.JSON);
+		check("of 不把带点的普通串当翻译键",
+				UiText.of("a.b.c").kind == UiText.Kind.LITERAL);
+		check("of 空串得到 EMPTY", UiText.of("").isEmpty());
+		check("null 兜成 EMPTY", UiText.orEmpty(null) == UiText.EMPTY);
+		check("空文字判空", UiText.literal("").isEmpty());
+		check("非空文字不判空", !UiText.literal("x").isEmpty());
+		check("只有翻译键与 JSON 需要组件",
+				UiText.translate("k").needsComponent()
+						&& UiText.json("{}").needsComponent()
+						&& !UiText.literal("x").needsComponent());
+		// of(Object) 的动态入口：纯 Java 环境里没有真 Component，重点是「不误判」
+		check("of(Object) 认字符串", UiText.of((Object) "abc").kind == UiText.Kind.LITERAL);
+		check("of(Object) 原样返回 UiText",
+				UiText.of((Object) UiText.translate("k")).kind == UiText.Kind.TRANSLATABLE);
+		check("of(Object) 非组件对象退化成字面量",
+				UiText.of((Object) Integer.valueOf(7)).plain().equals("7"));
+		check("component(null) 得到 EMPTY", UiText.component(null) == UiText.EMPTY);
+		check("COMPONENT 形态不需要 value 非空",
+				!UiText.component(new Object()).isEmpty());
 	}
 
 	// ------------------------------------------------------------------ 工具

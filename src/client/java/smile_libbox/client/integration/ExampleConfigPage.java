@@ -1,9 +1,9 @@
 package smile_libbox.client.integration;
 
-import net.minecraft.network.chat.Component;
 import smile_libbox.api.notify.Notifications;
 import smile_libbox.api.ui.ConfigSpec;
 import smile_libbox.api.ui.Ui;
+import smile_libbox.api.ui.UiText;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -50,19 +50,20 @@ public final class ExampleConfigPage {
 	private static final class Voice implements Section {
 		@Override
 		public void add(ConfigSpec.Page page) {
-			LinkedHashMap<Integer, String> engines = new LinkedHashMap<>();
-			engines.put(1234, "smile_libbox.example.engine.onecore");
-			engines.put(5678, "smile_libbox.example.engine.sapi");
-			engines.put(9012, "smile_libbox.example.engine.edge");
+			// 字典的 value 用 UiText.translate：翻译在渲染期解析，语言切换后自动更新
+			LinkedHashMap<Integer, UiText> engines = new LinkedHashMap<>();
+			engines.put(1234, UiText.translate("smile_libbox.example.engine.onecore"));
+			engines.put(5678, UiText.translate("smile_libbox.example.engine.sapi"));
+			engines.put(9012, UiText.translate("smile_libbox.example.engine.edge"));
 			page.cycle("example.voice.engine", tr("example.voice.engine"),
 					tr("example.voice.engine.tip"), engines, 1234, 1234, null)
 					.last().tooltipWhen(1234,
 							"{\"translate\":\"smile_libbox.example.tip.engine\",\"color\":\"gold\"}");
 
-			LinkedHashMap<String, String> modes = new LinkedHashMap<>();
-			modes.put("auto", "smile_libbox.example.mode.auto");
-			modes.put("manual", "smile_libbox.example.mode.manual");
-			modes.put("off", "smile_libbox.example.mode.off");
+			LinkedHashMap<String, UiText> modes = new LinkedHashMap<>();
+			modes.put("auto", UiText.translate("smile_libbox.example.mode.auto"));
+			modes.put("manual", UiText.translate("smile_libbox.example.mode.manual"));
+			modes.put("off", UiText.translate("smile_libbox.example.mode.off"));
 			page.cycleString("example.voice.mode", tr("example.voice.mode"),
 					tr("example.voice.mode.tip"), modes, "auto", "auto", null);
 		}
@@ -119,10 +120,18 @@ public final class ExampleConfigPage {
 
 	/** 底部按钮 / 动作行共用：推出一条测试消息，走库自带的通用通知栈。 */
 	private static void testMessage() {
-		Notifications.show(Component.literal(tr("example.test.message")), 4000);
+		// 通知同样收文本组件：这里用翻译键，实际项目也可以给带 clickEvent 的 JSON
+		Notifications.show(UiText.translate("smile_libbox.example.test.message"), 4000);
 	}
 
-	private static String tr(String key) {
-		return Ui.tr("smile_libbox." + key);
+	/**
+	 * 示例中的翻译入口。
+	 *
+	 * <p>返回 {@link UiText#translate} 而不是提前取好的字符串 —— 这正是本轮改造的重点：
+	 * 界面文字一律以「文本组件」的形态交给库，翻译在渲染那一刻按当前语言解析，
+	 * 于是语言切换后无需重开界面，也能配合 JSON 形态带上点击事件。</p>
+	 */
+	private static UiText tr(String key) {
+		return UiText.translate("smile_libbox." + key);
 	}
 }

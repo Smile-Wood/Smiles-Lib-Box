@@ -68,10 +68,26 @@ public final class ConfigLayout {
 
 	/** action 行的行为：按钮文字 + 点击动作。 */
 	public interface Action {
-		/** 已经翻译好的按钮文字，每次绘制都会调用。 */
-		String label();
+		/**
+		 * 按钮文字，每次绘制都会调用。
+		 *
+		 * <p>返回 {@link UiText}，所以可以给翻译键、也可以给带点击事件的小图标提示。
+		 * 只需要纯文本时用 {@link TextAction} 更省事。</p>
+		 */
+		UiText label();
 
 		void run();
+	}
+
+	/** {@link Action} 的纯文本实现：{@code label()} 返回翻译键，渲染期再解析。 */
+	public abstract static class TextAction implements Action {
+		@Override
+		public UiText label() {
+			return UiText.translate(this.translationKey());
+		}
+
+		/** 按钮文字的翻译键。 */
+		protected abstract String translationKey();
 	}
 
 	private ConfigLayout() {
@@ -167,8 +183,8 @@ public final class ConfigLayout {
 	private static void addRow(ConfigSpec.Page page, JsonObject row, ConfigValues values,
 			Map<String, Action> actions) {
 		String type = string(row, "type", "text");
-		String label = tr(string(row, "label", ""));
-		String tooltip = tr(string(row, "tooltip", ""));
+		UiText label = tr(string(row, "label", ""));
+		UiText tooltip = tr(string(row, "tooltip", ""));
 		String key = string(row, "key", null);
 
 		switch (type) {
@@ -223,12 +239,13 @@ public final class ConfigLayout {
 			}
 			case "cycle": {
 				JsonObject options = object(row, "options");
-				LinkedHashMap<String, String> labels = new LinkedHashMap<>();
+				LinkedHashMap<String, UiText> labels = new LinkedHashMap<>();
 				boolean intKeys = true;
 				if (options != null) {
 					for (Map.Entry<String, JsonElement> entry : options.entrySet()) {
 						String optionKey = entry.getKey();
-						labels.put(optionKey, string(entry.getValue(), ""));
+						// options 的 value 是翻译键：交给 UiText.translate 在渲染期解析
+						labels.put(optionKey, tr(string(entry.getValue(), "")));
 						if (!isIntegerLiteral(optionKey)) {
 							intKeys = false;
 						}
@@ -237,8 +254,8 @@ public final class ConfigLayout {
 				if (intKeys) {
 					int fallback = number(row, "default", 0);
 					int current = values == null ? fallback : values.getInt(key, fallback);
-					LinkedHashMap<Integer, String> intOptions = new LinkedHashMap<>();
-					for (Map.Entry<String, String> entry : labels.entrySet()) {
+					LinkedHashMap<Integer, UiText> intOptions = new LinkedHashMap<>();
+					for (Map.Entry<String, UiText> entry : labels.entrySet()) {
 						try {
 							intOptions.put(Integer.valueOf(entry.getKey()), entry.getValue());
 						} catch (NumberFormatException ignored) {
@@ -405,13 +422,17 @@ public final class ConfigLayout {
 		return Math.max(min, Math.min(max, value));
 	}
 
-	/** 翻译：键不存在时原样返回，避免界面上出现空白标签。 */
-	private static String tr(String key) {
+	/**
+	 * 翻译：JSON 里的文字一律当翻译键，交给 {@link UiText#translate} 在渲染期解析。
+	 *
+	 * <p>不再在这里用 {@link Ui#tr} 提前翻成字符串 —— 那样会把点击事件、语言切换后的
+	 * 更新能力一起丢掉，而且库安装前调用只能拿到键名。</p>
+	 */
+	private static UiText tr(String key) {
 		if (key == null || key.isEmpty()) {
-			return "";
+			return UiText.EMPTY;
 		}
-		String text = Ui.tr(key);
-		return text == null || text.isEmpty() ? key : text;
+		return UiText.translate(key);
 	}
 
 	/** 便于外部拼装 action 表的小工具。 */

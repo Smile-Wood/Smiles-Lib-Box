@@ -19,7 +19,7 @@ import java.util.regex.PatternSyntaxException;
  */
 public final class ConfigSpec {
 
-	public final String title;
+	public final UiText title;
 	public final Object parent;
 	public final Runnable onSave;
 	public final List<Page> pages = new ArrayList<>();
@@ -34,7 +34,7 @@ public final class ConfigSpec {
 	 */
 	public boolean showDone = true;
 	/** 「完成」按钮的文字，{@code null} 用内置的「完成」。 */
-	public String doneLabel;
+	public UiText doneLabel;
 	/** 点「完成」时执行的动作；{@code null} 表示关闭界面（默认行为）。 */
 	public Runnable doneAction;
 
@@ -47,14 +47,22 @@ public final class ConfigSpec {
 	public boolean showReset = true;
 
 	/**
-	 * @param title 已翻译的窗口标题
+	 * @param title 窗口标题（字面量 / 翻译键 / 文本组件 JSON，见 {@link UiText}）
 	 * @param parent 父界面句柄，可为 {@code null}
 	 * @param onSave 点「完成」或关闭界面时调用，用来把值落盘；可为 {@code null}
 	 */
-	public ConfigSpec(String title, Object parent, Runnable onSave) {
-		this.title = title;
+	public ConfigSpec(UiText title, Object parent, Runnable onSave) {
+		this.title = UiText.orEmpty(title);
 		this.parent = parent;
 		this.onSave = onSave;
+	}
+
+	/**
+	 * 纯文本标题的便捷构造：等价于 {@code new ConfigSpec(UiText.of(title), ...)}，
+	 * 所以以 {@code {} 开头会当作文本组件 JSON 解析。
+	 */
+	public ConfigSpec(String title, Object parent, Runnable onSave) {
+		this(UiText.of(title), parent, onSave);
 	}
 
 	/** 是否显示右下角的「完成」。{@code false} 时只剩 Esc 能退出。 */
@@ -64,10 +72,15 @@ public final class ConfigSpec {
 	}
 
 	/** 换掉「完成」按钮的文字与点击动作（传 {@code null} 动作表示仍走「关闭界面」）。 */
-	public ConfigSpec doneAction(String label, Runnable action) {
+	public ConfigSpec doneAction(UiText label, Runnable action) {
 		this.doneLabel = label;
 		this.doneAction = action;
 		return this;
+	}
+
+	/** 纯文本版完成按钮，等价于 {@code doneAction(UiText.of(label), action)}。 */
+	public ConfigSpec doneAction(String label, Runnable action) {
+		return this.doneAction(UiText.of(label), action);
 	}
 
 	/** 是否显示每行的重置键与「全部重置」。关掉后控件列向右延长。 */
@@ -101,14 +114,19 @@ public final class ConfigSpec {
 		return this.showDone || this.showReset;
 	}
 
-	public Page page(String title) {
+	public Page page(UiText title) {
 		Page page = new Page(title);
 		this.pages.add(page);
 		return page;
 	}
 
+	/** 纯文本页签标题，等价于 {@code page(UiText.of(title))}。 */
+	public Page page(String title) {
+		return this.page(UiText.of(title));
+	}
+
 	public static final class Page {
-		public final String title;
+		public final UiText title;
 		public final List<Row> rows = new ArrayList<>();
 		/** 页面底部的动作按钮，排在左侧。 */
 		public final List<Footer> footers = new ArrayList<>();
@@ -118,26 +136,31 @@ public final class ConfigSpec {
 		 */
 		public final Bottom bottom = new Bottom();
 
-		Page(String title) {
-			this.title = title;
+		Page(UiText title) {
+			this.title = UiText.orEmpty(title);
 		}
 
 		/** 底部动作按钮。文字固定。 */
-		public Page footer(String label, Runnable onClick) {
+		public Page footer(UiText label, Runnable onClick) {
 			return this.footer(() -> label, () -> true, onClick);
+		}
+
+		/** 纯文本版底部按钮。 */
+		public Page footer(String label, Runnable onClick) {
+			return this.footer(UiText.of(label), onClick);
 		}
 
 		/**
 		 * 底部动作按钮。文字与可用状态每次绘制重新取，用于「音色：小艺」这类动态内容、
-		 * 以及「没装 Carpet 就置灰」这类运行时判定。
+		 * 以及「没装某个前置模组就置灰」这类运行时判定。
 		 */
-		public Page footer(Supplier<String> label, Supplier<Boolean> enabled, Runnable onClick) {
+		public Page footer(Supplier<UiText> label, Supplier<Boolean> enabled, Runnable onClick) {
 			this.footers.add(new Footer(label, enabled, onClick));
 			return this;
 		}
 
 		/** 开关。{@code key} 是写回配置文件用的标识，可为 {@code null}。 */
-		public Page toggle(String key, String label, String tooltip, boolean value,
+		public Page toggle(String key, UiText label, UiText tooltip, boolean value,
 				boolean defaultValue, Consumer<Boolean> save) {
 			Row row = new Row(Kind.TOGGLE, label, tooltip);
 			row.key = key;
@@ -148,10 +171,23 @@ public final class ConfigSpec {
 			return this;
 		}
 
+		/** 纯文本版开关，等价于 {@code toggle(key, UiText.of(label), UiText.of(tooltip), ...)}。 */
+		public Page toggle(String key, String label, String tooltip, boolean value,
+				boolean defaultValue, Consumer<Boolean> save) {
+			return this.toggle(key, UiText.of(label), UiText.of(tooltip), value, defaultValue, save);
+		}
+
 		/** 整数滑条。步长按值域自动算（见 {@link Row#autoStep()}）。 */
-		public Page slider(String key, String label, String tooltip, int value, int min, int max,
+		public Page slider(String key, UiText label, UiText tooltip, int value, int min, int max,
 				int defaultValue, Consumer<Integer> save) {
 			return this.slider(key, label, tooltip, value, min, max, defaultValue, 0, save);
+		}
+
+		/** 纯文本版整数滑条。 */
+		public Page slider(String key, String label, String tooltip, int value, int min, int max,
+				int defaultValue, Consumer<Integer> save) {
+			return this.slider(key, UiText.of(label), UiText.of(tooltip), value, min, max,
+					defaultValue, save);
 		}
 
 		/**
@@ -161,7 +197,7 @@ public final class ConfigSpec {
 		 * <p>{@code step <= 0} 表示<b>自动</b>：按 {@code max - min} 的跨度挑一个能让
 		 * 档位数保持在 20 上下的整齐步长，跨度越小步长越细。</p>
 		 */
-		public Page slider(String key, String label, String tooltip, int value, int min, int max,
+		public Page slider(String key, UiText label, UiText tooltip, int value, int min, int max,
 				int defaultValue, int step, Consumer<Integer> save) {
 			Row row = new Row(Kind.SLIDER, label, tooltip);
 			row.key = key;
@@ -177,19 +213,33 @@ public final class ConfigSpec {
 			return this;
 		}
 
+		/** 纯文本版带步长滑条。 */
+		public Page slider(String key, String label, String tooltip, int value, int min, int max,
+				int defaultValue, int step, Consumer<Integer> save) {
+			return this.slider(key, UiText.of(label), UiText.of(tooltip), value, min, max,
+					defaultValue, step, save);
+		}
+
 		/**
 		 * 只有输入框的整数行：不画滑条、也不画右侧的 T/≡ 切换键，控件列整个让给数字框。
 		 *
 		 * <p>等价于 {@code slider(...).last().boxOnly()}，适合范围大、用滑条根本拖不准的项
 		 * （秒数、字数这类）。键入时实时校验、非法标红；内容在回车 / 关界面时写回配置。</p>
 		 */
-		public Page number(String key, String label, String tooltip, int value, int min, int max,
+		public Page number(String key, UiText label, UiText tooltip, int value, int min, int max,
 				int defaultValue, Consumer<Integer> save) {
 			return this.number(key, label, tooltip, value, min, max, defaultValue, 1, save);
 		}
 
-		/** 只有输入框的整数行，带步长：输入框接受任意合法整数，但滑条（若有）按档位停。 */
+		/** 纯文本版只有输入框的整数行。 */
 		public Page number(String key, String label, String tooltip, int value, int min, int max,
+				int defaultValue, Consumer<Integer> save) {
+			return this.number(key, UiText.of(label), UiText.of(tooltip), value, min, max,
+					defaultValue, save);
+		}
+
+		/** 只有输入框的整数行，带步长：输入框接受任意合法整数，但滑条（若有）按档位停。 */
+		public Page number(String key, UiText label, UiText tooltip, int value, int min, int max,
 				int defaultValue, int step, Consumer<Integer> save) {
 			this.slider(key, label, tooltip, value, min, max, defaultValue, step, save);
 			Row row = this.last();
@@ -199,19 +249,33 @@ public final class ConfigSpec {
 			return this;
 		}
 
+		/** 纯文本版只有输入框的整数行，带步长。 */
+		public Page number(String key, String label, String tooltip, int value, int min, int max,
+				int defaultValue, int step, Consumer<Integer> save) {
+			return this.number(key, UiText.of(label), UiText.of(tooltip), value, min, max,
+					defaultValue, step, save);
+		}
+
 		/**
 		 * 只有滑块的整数行：不画右侧 T/≡ 切换键，也不创建数字输入框。
 		 *
 		 * <p>等价于 {@code slider(...).last().sliderOnly()}。适合范围小、拖动就能
 		 * 精确命中的项（比如 0~4 的档位），界面上不会多一颗没用的切换键。</p>
 		 */
-		public Page sliderOnly(String key, String label, String tooltip, int value, int min, int max,
+		public Page sliderOnly(String key, UiText label, UiText tooltip, int value, int min, int max,
 				int defaultValue, Consumer<Integer> save) {
 			return this.sliderOnly(key, label, tooltip, value, min, max, defaultValue, 1, save);
 		}
 
-		/** 只有滑块的整数行，带步长：滑钮只停在档位上，连输入框都不给。 */
+		/** 纯文本版只有滑块的整数行。 */
 		public Page sliderOnly(String key, String label, String tooltip, int value, int min, int max,
+				int defaultValue, Consumer<Integer> save) {
+			return this.sliderOnly(key, UiText.of(label), UiText.of(tooltip), value, min, max,
+					defaultValue, save);
+		}
+
+		/** 只有滑块的整数行，带步长：滑钮只停在档位上，连输入框都不给。 */
+		public Page sliderOnly(String key, UiText label, UiText tooltip, int value, int min, int max,
 				int defaultValue, int step, Consumer<Integer> save) {
 			this.slider(key, label, tooltip, value, min, max, defaultValue, step, save);
 			Row row = this.last();
@@ -221,23 +285,30 @@ public final class ConfigSpec {
 			return this;
 		}
 
+		/** 纯文本版只有滑块的整数行，带步长。 */
+		public Page sliderOnly(String key, String label, String tooltip, int value, int min, int max,
+				int defaultValue, int step, Consumer<Integer> save) {
+			return this.sliderOnly(key, UiText.of(label), UiText.of(tooltip), value, min, max,
+					defaultValue, step, save);
+		}
+
 		/**
 		 * 循环按钮：左键按字典顺序向后翻，右键向前翻。
 		 *
-		 * <p>{@code options} 的 key 是写进配置的值（如 1234），value 是翻译键，
-		 * 界面创建时用 {@link Ui#tr(String, Object...)} 取一次文字；顺序按传入的
+		 * <p>{@code options} 的 key 是写进配置的值（如 1234），value 是每一项的显示文字
+		 * （见 {@link UiText}）；顺序按传入的
 		 * {@link java.util.LinkedHashMap} 迭代顺序，不会按数值排序。</p>
 		 */
-		public Page cycle(String key, String label, String tooltip,
-				java.util.Map<Integer, String> options, int value, int defaultValue,
+		public Page cycle(String key, UiText label, UiText tooltip,
+				java.util.Map<Integer, UiText> options, int value, int defaultValue,
 				Consumer<Integer> save) {
-			java.util.LinkedHashMap<String, String> labels = new java.util.LinkedHashMap<>();
+			java.util.LinkedHashMap<String, UiText> labels = new java.util.LinkedHashMap<>();
 			if (options != null) {
-				for (java.util.Map.Entry<Integer, String> entry : options.entrySet()) {
+				for (java.util.Map.Entry<Integer, UiText> entry : options.entrySet()) {
 					labels.put(String.valueOf(entry.getKey()), entry.getValue());
 				}
 			}
-			return this.cycleString(key, label, tooltip, labels,
+			return this.cycleTexts(key, label, tooltip, labels,
 					String.valueOf(value), String.valueOf(defaultValue),
 					save == null ? null : raw -> {
 						try {
@@ -248,21 +319,56 @@ public final class ConfigSpec {
 					}, true);
 		}
 
-		/** 字符串版循环按钮：字典 key 本身就是写进配置的字符串。 */
-		public Page cycleString(String key, String label, String tooltip,
-				java.util.Map<String, String> options, String value, String defaultValue,
-				Consumer<String> save) {
-			return this.cycleString(key, label, tooltip, options, value, defaultValue, save, false);
+		/** 纯文本版循环按钮：{@code options} 的 value 当字面量（不翻译）。 */
+		public Page cycleLiteral(String key, String label, String tooltip,
+				java.util.Map<Integer, String> options, int value, int defaultValue,
+				Consumer<Integer> save) {
+			java.util.LinkedHashMap<String, UiText> labels = new java.util.LinkedHashMap<>();
+			if (options != null) {
+				for (java.util.Map.Entry<Integer, String> entry : options.entrySet()) {
+					labels.put(String.valueOf(entry.getKey()), UiText.literal(entry.getValue()));
+				}
+			}
+			return this.cycleTexts(key, UiText.of(label), UiText.of(tooltip), labels,
+					String.valueOf(value), String.valueOf(defaultValue),
+					save == null ? null : raw -> {
+						try {
+							save.accept(Integer.valueOf(raw));
+						} catch (NumberFormatException ignored) {
+							// 同上：只收数字 key
+						}
+					}, true);
 		}
 
-		private Page cycleString(String key, String label, String tooltip,
+		/** 字符串版循环按钮：字典 key 本身就是写进配置的字符串。 */
+		public Page cycleString(String key, UiText label, UiText tooltip,
+				java.util.Map<String, UiText> options, String value, String defaultValue,
+				Consumer<String> save) {
+			return this.cycleTexts(key, label, tooltip, options, value, defaultValue, save, false);
+		}
+
+		/** 纯文本版字符串循环按钮：{@code options} 的 value 当字面量。 */
+		public Page cycleStringLiteral(String key, String label, String tooltip,
 				java.util.Map<String, String> options, String value, String defaultValue,
+				Consumer<String> save) {
+			java.util.LinkedHashMap<String, UiText> labels = new java.util.LinkedHashMap<>();
+			if (options != null) {
+				for (java.util.Map.Entry<String, String> entry : options.entrySet()) {
+					labels.put(String.valueOf(entry.getKey()), UiText.literal(entry.getValue()));
+				}
+			}
+			return this.cycleTexts(key, UiText.of(label), UiText.of(tooltip), labels,
+					value, defaultValue, save, false);
+		}
+
+		private Page cycleTexts(String key, UiText label, UiText tooltip,
+				java.util.Map<String, UiText> options, String value, String defaultValue,
 				Consumer<String> save, boolean intMode) {
 			Row row = new Row(Kind.CYCLE, label, tooltip);
 			row.key = key;
 			if (options != null) {
-				for (java.util.Map.Entry<String, String> entry : options.entrySet()) {
-					row.cycleLabels.put(String.valueOf(entry.getKey()), Ui.tr(entry.getValue()));
+				for (java.util.Map.Entry<String, UiText> entry : options.entrySet()) {
+					row.cycleLabels.put(String.valueOf(entry.getKey()), UiText.orEmpty(entry.getValue()));
 				}
 			}
 			row.cycleValue = value == null ? "" : value;
@@ -274,9 +380,14 @@ public final class ConfigSpec {
 		}
 
 		/** 纯说明文字，不占控件。 */
-		public Page text(String value) {
+		public Page text(UiText value) {
 			this.rows.add(new Row(Kind.TEXT, value, null));
 			return this;
+		}
+
+		/** 纯文本版说明文字，等价于 {@code text(UiText.of(value))}。 */
+		public Page text(String value) {
+			return this.text(UiText.of(value));
 		}
 
 		/**
@@ -291,7 +402,7 @@ public final class ConfigSpec {
 		 * @param defaultValue 重置用的默认值，{@code null} 当空串
 		 * @param save 值变化时的写回口子，可为 {@code null}
 		 */
-		public Page string(String key, String label, String tooltip, String value,
+		public Page string(String key, UiText label, UiText tooltip, String value,
 				String defaultValue, Consumer<String> save) {
 			Row row = new Row(Kind.STRING, label, tooltip);
 			row.key = key;
@@ -300,6 +411,12 @@ public final class ConfigSpec {
 			row.stringSave = save;
 			this.rows.add(row);
 			return this;
+		}
+
+		/** 纯文本版字符串输入框。 */
+		public Page string(String key, String label, String tooltip, String value,
+				String defaultValue, Consumer<String> save) {
+			return this.string(key, UiText.of(label), UiText.of(tooltip), value, defaultValue, save);
 		}
 
 		/**
@@ -315,8 +432,8 @@ public final class ConfigSpec {
 		 *
 		 * @param buttonLabel 按钮上的文字，每次绘制都会重新取（音色名这类动态内容）
 		 */
-		public Page action(String key, String label, String tooltip, Supplier<String> buttonLabel,
-				Runnable onClick) {
+		public Page action(String key, UiText label, UiText tooltip,
+				Supplier<UiText> buttonLabel, Runnable onClick) {
 			Row row = new Row(Kind.ACTION, label, tooltip);
 			row.key = key;
 			row.buttonLabel = buttonLabel;
@@ -324,20 +441,32 @@ public final class ConfigSpec {
 			this.rows.add(row);
 			return this;
 		}
+
+		/** 纯文本版「标签 + 按钮」（固定文字）。 */
+		public Page action(String key, String label, String tooltip, String buttonLabel,
+				Runnable onClick) {
+			return this.action(key, UiText.of(label), UiText.of(tooltip),
+					() -> UiText.of(buttonLabel), onClick);
+		}
 	}
 
 	public enum Kind { TOGGLE, SLIDER, STRING, TEXT, ACTION, CYCLE }
 
 	/** 底部动作按钮。 */
 	public static final class Footer {
-		public final Supplier<String> label;
+		public final Supplier<UiText> label;
 		public final Supplier<Boolean> enabled;
 		public final Runnable onClick;
 
-		Footer(Supplier<String> label, Supplier<Boolean> enabled, Runnable onClick) {
+		Footer(Supplier<UiText> label, Supplier<Boolean> enabled, Runnable onClick) {
 			this.label = label;
 			this.enabled = enabled;
 			this.onClick = onClick;
+		}
+
+		/** 当前文字；{@code null} 当空处理。 */
+		public UiText labelText() {
+			return UiText.orEmpty(this.label == null ? null : this.label.get());
 		}
 	}
 
@@ -393,44 +522,75 @@ public final class ConfigSpec {
 		/**
 		 * 放一颗原版按钮。
 		 *
-		 * @param label 已翻译的文字，每帧重新取；宽度按它算
+		 * @param label 文字（见 {@link UiText}），每帧重新取；宽度按它算
 		 * @param enabled 每帧重新取；{@code null} 表示恒可用
 		 * @param onClick 点击回调
 		 */
-		public Bottom button(Supplier<String> label, Supplier<Boolean> enabled,
+		public Bottom button(Supplier<UiText> label, Supplier<Boolean> enabled,
 				Runnable onClick) {
 			this.items.add(new Item(Kind.BUTTON, this.align, label, enabled, onClick, 0));
 			return this;
 		}
 
+		/** 纯文本版按钮。 */
+		public Bottom button(String label, Supplier<Boolean> enabled, Runnable onClick) {
+			return this.button(() -> UiText.of(label), enabled, onClick);
+		}
+
 		/** 指定对齐的按钮，不受 {@link #align} 影响。 */
-		public Bottom button(Align where, Supplier<String> label,
+		public Bottom button(Align where, Supplier<UiText> label,
 				Supplier<Boolean> enabled, Runnable onClick) {
 			this.items.add(new Item(Kind.BUTTON, where, label, enabled, onClick, 0));
 			return this;
 		}
 
+		/** 指定对齐的纯文本按钮（固定文字）。 */
+		public Bottom button(Align where, String label,
+				Supplier<Boolean> enabled, Runnable onClick) {
+			return this.button(where, () -> UiText.of(label), enabled, onClick);
+		}
+
 		/** 恒可用的按钮。 */
-		public Bottom button(Supplier<String> label, Runnable onClick) {
+		public Bottom button(Supplier<UiText> label, Runnable onClick) {
 			return this.button(this.align, label, null, onClick);
 		}
 
+		/** 恒可用的纯文本按钮（固定文字）。 */
+		public Bottom button(String label, Runnable onClick) {
+			return this.button(this.align, () -> UiText.of(label), null, onClick);
+		}
+
 		/** 恒可用、且指定对齐的按钮。 */
-		public Bottom button(Align where, Supplier<String> label, Runnable onClick) {
+		public Bottom button(Align where, Supplier<UiText> label, Runnable onClick) {
 			return this.button(where, label, null, onClick);
+		}
+
+		/** 恒可用、且指定对齐的纯文本按钮（固定文字）。 */
+		public Bottom button(Align where, String label, Runnable onClick) {
+			return this.button(where, () -> UiText.of(label), null, onClick);
 		}
 
 		/**
 		 * 一颗「打开网页」的按钮：点它用系统浏览器打开 {@code url}（{@link Ui#openLink}）。
 		 * 需要动态可用性时改用 {@link #button(Supplier, Supplier, Runnable)} + {@link Ui#openLink}。
 		 */
-		public Bottom link(Supplier<String> label, String url) {
+		public Bottom link(Supplier<UiText> label, String url) {
 			return this.button(this.align, label, null, () -> Ui.openLink(url));
 		}
 
+		/** 纯文本网页按钮（固定文字）。 */
+		public Bottom link(String label, String url) {
+			return this.link(() -> UiText.of(label), url);
+		}
+
 		/** 指定对齐的网页按钮。 */
-		public Bottom link(Align where, Supplier<String> label, String url) {
+		public Bottom link(Align where, Supplier<UiText> label, String url) {
 			return this.button(where, label, null, () -> Ui.openLink(url));
+		}
+
+		/** 指定对齐的纯文本网页按钮（固定文字）。 */
+		public Bottom link(Align where, String label, String url) {
+			return this.link(where, () -> UiText.of(label), url);
 		}
 
 		/**
@@ -449,15 +609,25 @@ public final class ConfigSpec {
 		 *
 		 * @param argb 文字颜色，如 {@code 0xFFFF5555} 是红字；{@code 0} 用原版默认色
 		 */
-		public Bottom text(Supplier<String> text, int argb) {
+		public Bottom text(Supplier<UiText> text, int argb) {
 			this.items.add(new Item(Kind.TEXT, this.align, text, null, null, argb));
 			return this;
 		}
 
+		/** 纯文本版只读文字（固定文字）。 */
+		public Bottom text(String text, int argb) {
+			return this.text(() -> UiText.of(text), argb);
+		}
+
 		/** 指定对齐的只读文字。 */
-		public Bottom text(Align where, Supplier<String> text, int argb) {
+		public Bottom text(Align where, Supplier<UiText> text, int argb) {
 			this.items.add(new Item(Kind.TEXT, where, text, null, null, argb));
 			return this;
+		}
+
+		/** 指定对齐的纯文本只读文字（固定文字）。 */
+		public Bottom text(Align where, String text, int argb) {
+			return this.text(where, () -> UiText.of(text), argb);
 		}
 	}
 
@@ -469,17 +639,17 @@ public final class ConfigSpec {
 		public final Bottom.Kind kind;
 		/** 靠哪边排。加进来时的对齐方式，之后可以 {@link #align(Bottom.Align)} 改。 */
 		public Bottom.Align align;
-		public final Supplier<String> label;
+		public final Supplier<UiText> label;
 		public final Supplier<Boolean> enabled;
 		public final Runnable onClick;
 		public final int argb;
 		/**
-		 * 按钮灰着时鼠标悬停显示的话（已翻译）；{@code null} / 空串用
+		 * 按钮灰着时鼠标悬停显示的话；{@code null} / 空用
 		 * {@link #DEFAULT_DISABLED_TIP}「该选项暂不可用」。
 		 */
-		public String disabledTip;
+		public UiText disabledTip;
 
-		Item(Bottom.Kind kind, Bottom.Align align, Supplier<String> label,
+		Item(Bottom.Kind kind, Bottom.Align align, Supplier<UiText> label,
 				Supplier<Boolean> enabled, Runnable onClick, int argb) {
 			this.kind = kind;
 			this.align = align == null ? Bottom.Align.LEFT : align;
@@ -496,15 +666,24 @@ public final class ConfigSpec {
 		}
 
 		/** 指定「为什么点不了」，链式。 */
-		public Item disabledTip(String tip) {
+		public Item disabledTip(UiText tip) {
 			this.disabledTip = tip;
 			return this;
 		}
 
-		/** 当前文字；{@code null} 当空串处理。 */
+		/** 纯文本版「为什么点不了」。 */
+		public Item disabledTip(String tip) {
+			return this.disabledTip(UiText.of(tip));
+		}
+
+		/** 当前文字；{@code null} 当空处理。 */
+		public UiText labelText() {
+			return UiText.orEmpty(this.label == null ? null : this.label.get());
+		}
+
+		/** 当前文字的原样字符串（量宽度、日志用；翻译键与 JSON 拿不到真实显示内容）。 */
 		public String label() {
-			String text = this.label == null ? null : this.label.get();
-			return text == null ? "" : text;
+			return this.labelText().plain();
 		}
 
 		/** 当前是否可用；没写 {@code enabled} 就是恒可用。 */
@@ -513,9 +692,9 @@ public final class ConfigSpec {
 		}
 
 		/** 禁用时显示的话；没配就是内置的「该选项暂不可用」。 */
-		public String disabledTipText() {
+		public UiText disabledTipText() {
 			return this.disabledTip == null || this.disabledTip.isEmpty()
-					? Ui.tr(DEFAULT_DISABLED_TIP) : this.disabledTip;
+					? UiText.translate(DEFAULT_DISABLED_TIP) : this.disabledTip;
 		}
 	}
 	public static final class Row {
@@ -524,8 +703,8 @@ public final class ConfigSpec {
 		public static final String DEFAULT_NUMBER_REGEX = "-?[0-9]+";
 
 		public final Kind kind;
-		public final String label;
-		public final String tooltip;
+		public final UiText label;
+		public final UiText tooltip;
 		/** 配置文件里的标识；TEXT 行为 {@code null}。 */
 		public String key;
 		public boolean booleanValue;
@@ -555,12 +734,12 @@ public final class ConfigSpec {
 		 */
 		public String regex;
 		/**
-		 * 正则的人话名字（已翻译），出错提示写成「不合法的字符串！仅支持{名字}」。
+		 * 正则的人话名字，出错提示写成「不合法的字符串！仅支持{名字}」。
 		 * {@code null} 表示用内置名字（数字行「整数」、字符串行「文本」）。
 		 * JSON 里对应 {@code "regexName"}。
 		 */
-		public String regexLabel;
-		public Supplier<String> buttonLabel;
+		public UiText regexLabel;
+		public Supplier<UiText> buttonLabel;
 		public Runnable onClick;
 		/**
 		 * 前置选项：必须是一行 {@link Kind#TOGGLE}。它为关时本行整体禁用（控件变灰、
@@ -587,8 +766,8 @@ public final class ConfigSpec {
 		 */
 		public boolean sliderOnly;
 
-		/** 循环按钮的字典：key 是写进配置的值（字符串形式），value 是已翻译的按钮文字。顺序即翻页顺序。 */
-		public final java.util.LinkedHashMap<String, String> cycleLabels = new java.util.LinkedHashMap<>();
+		/** 循环按钮的字典：key 是写进配置的值（字符串形式），value 是按钮文字（见 {@link UiText}）。顺序即翻页顺序。 */
+		public final java.util.LinkedHashMap<String, UiText> cycleLabels = new java.util.LinkedHashMap<>();
 		/** 循环按钮当前值与默认值（都是字典 key 的字符串形式）。 */
 		public String cycleValue = "";
 		public String cycleDefault = "";
@@ -597,18 +776,18 @@ public final class ConfigSpec {
 		public boolean cycleInt;
 
 		/**
-		 * 条件 tooltip：当这一行的值等于某个 key 时，显示对应的 MC 文本组件 JSON 串。
+		 * 条件 tooltip：当这一行的值等于某个 key 时，显示对应的文字。
 		 *
 		 * <p>key 统一用 {@code String.valueOf(当前值)}，所以布尔、整数、字符串与循环按钮
-		 * 都能用同一套声明；value 是原样的 JSON 文本组件字符串，由库的客户端适配层
-		 * 解析成 {@code Component}（如 {@code {"text":"...","color":"red"}}）。</p>
+		 * 都能用同一套声明；value 是 {@link UiText}，所以条件提示同样能带点击事件
+		 * （{@code {"text":"去看看","clickEvent":{...}}}）。</p>
 		 */
-		public final java.util.LinkedHashMap<String, String> tooltipWhen = new java.util.LinkedHashMap<>();
+		public final java.util.LinkedHashMap<String, UiText> tooltipWhen = new java.util.LinkedHashMap<>();
 
-		Row(Kind kind, String label, String tooltip) {
+		Row(Kind kind, UiText label, UiText tooltip) {
 			this.kind = kind;
-			this.label = label;
-			this.tooltip = tooltip;
+			this.label = UiText.orEmpty(label);
+			this.tooltip = tooltip == null || tooltip.isEmpty() ? null : tooltip;
 			// 数字行默认「只收整数」；字符串行默认「什么都收」，不写正则就不校验
 			this.regex = kind == Kind.SLIDER ? DEFAULT_NUMBER_REGEX : null;
 		}
@@ -842,10 +1021,10 @@ public final class ConfigSpec {
 			return values[next];
 		}
 
-		/** 循环按钮：当前按钮文字（已翻译），字典为空时给省略号。 */
-		public String cycleLabel() {
-			String label = this.cycleLabels.get(this.cycleValue);
-			return label == null || label.isEmpty() ? "…" : label;
+		/** 循环按钮：当前按钮文字，字典为空时给省略号。 */
+		public UiText cycleLabel() {
+			UiText label = this.cycleLabels.get(this.cycleValue);
+			return label == null || label.isEmpty() ? UiText.literal("…") : label;
 		}
 
 		/** 循环按钮：按字典顺序向后 / 向前翻，返回是否真的换了值。 */
@@ -873,26 +1052,31 @@ public final class ConfigSpec {
 		 * 声明「当本行等于某个值时显示这段 tooltip」。
 		 *
 		 * @param value 匹配值，按 {@code String.valueOf} 比较（1234 / true / "auto"）
-		 * @param componentJson MC 文本组件 JSON，如 {@code {"text":"提示","color":"red"}}
+		 * @param tip 提示文字；可以是 JSON 文本组件，于是条件提示也能带点击事件
 		 */
-		public Row tooltipWhen(Object value, String componentJson) {
-			if (value != null && componentJson != null && !componentJson.isEmpty()) {
-				this.tooltipWhen.put(String.valueOf(value), componentJson);
+		public Row tooltipWhen(Object value, UiText tip) {
+			if (value != null && tip != null && !tip.isEmpty()) {
+				this.tooltipWhen.put(String.valueOf(value), tip);
 			}
 			return this;
 		}
 
+		/** 纯文本版条件 tooltip，等价于 {@code tooltipWhen(value, UiText.of(tip))}。 */
+		public Row tooltipWhen(Object value, String tip) {
+			return this.tooltipWhen(value, UiText.of(tip));
+		}
+
 		/** 当前值命中了哪条条件 tooltip；没命中返回 {@code null}。 */
-		public String tooltipForCurrent() {
-			String json;
+		public UiText tooltipForCurrent() {
+			UiText tip;
 			switch (this.kind) {
-				case TOGGLE -> json = this.tooltipWhen.get(String.valueOf(this.booleanValue));
-				case SLIDER -> json = this.tooltipWhen.get(String.valueOf(this.intValue));
-				case STRING -> json = this.tooltipWhen.get(this.stringValue);
-				case CYCLE -> json = this.tooltipWhen.get(this.cycleValue);
-				default -> json = null;
+				case TOGGLE -> tip = this.tooltipWhen.get(String.valueOf(this.booleanValue));
+				case SLIDER -> tip = this.tooltipWhen.get(String.valueOf(this.intValue));
+				case STRING -> tip = this.tooltipWhen.get(this.stringValue);
+				case CYCLE -> tip = this.tooltipWhen.get(this.cycleValue);
+				default -> tip = null;
 			}
-			return json;
+			return tip;
 		}
 
 		/** 改这一行的数字输入正则（链式，只在 SLIDER 行有意义）。 */
@@ -905,12 +1089,17 @@ public final class ConfigSpec {
 		 * 改正则的同时给它一个人话名字，出错提示会写成
 		 * 「不合法的字符串！仅支持{名字}」——名字是模组自己的说法，比如「本地文件夹」。
 		 *
-		 * <pre>{@code page.slider(...).last().regex("[A-Za-z]:\\\\.*", "本地文件夹");}</pre>
+		 * <pre>{@code page.slider(...).last().regex("[A-Za-z]:\\\\.*", UiText.translate("my_mod.folder"));}</pre>
 		 */
-		public Row regex(String value, String label) {
+		public Row regex(String value, UiText label) {
 			this.regex = value;
 			this.regexLabel = label;
 			return this;
+		}
+
+		/** 纯文本版正则名字，等价于 {@code regex(value, UiText.of(label))}。 */
+		public Row regex(String value, String label) {
+			return this.regex(value, UiText.of(label));
 		}
 
 		/**
@@ -925,16 +1114,16 @@ public final class ConfigSpec {
 				ext = ext.substring(1);
 			}
 			this.regex = "(?i).+\\." + Pattern.quote(ext) + "$";
-			this.regexLabel = Ui.tr("smile_libbox.gui.regex.file", ext);
+			this.regexLabel = UiText.translate("smile_libbox.gui.regex.file", ext);
 			return this;
 		}
 
 		/** 出错提示里用的正则名字：自定义了就用自定义的，否则是内置的「整数」/「文本」。 */
-		public String regexName() {
+		public UiText regexName() {
 			if (this.regexLabel != null && !this.regexLabel.isEmpty()) {
 				return this.regexLabel;
 			}
-			return Ui.tr(this.kind == Kind.STRING
+			return UiText.translate(this.kind == Kind.STRING
 					? "smile_libbox.gui.regex.text" : "smile_libbox.gui.regex.integer");
 		}
 

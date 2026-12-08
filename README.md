@@ -54,7 +54,7 @@ Across namespace generations (1.20.1–1.21.11 intermediary vs. 26.2 official na
 | `ui.ConfigSpec` / `ConfigScreen` | Config pages as pure data, rendered with vanilla widgets by the library |
 | `ui.ConfigLayout` / `ConfigValues` | JSON route to the same `ConfigSpec` |
 | `ui.UiHost#tooltip` / `#tooltipLines` | Vanilla tooltips, optionally coloured per line |
-| `notify.Notifications` | Notification stack: `show` / `render` / `clear` |
+| `notify.Notifications` | Notification stack: `show` / `showComponent` / `showTranslated` / `clear` |
 | `hud.Info` | In-game HUD bar: `create` / `show` / `showText` / `change` / `feed` / `delete` |
 
 ## In-game HUD bar (`hud.Info`)
@@ -126,12 +126,29 @@ ordering, silences behaviour, `feed` scheduling, markers, text expiry and width 
 | Slider + number box | `slider(...)` | `"type": "slider"` |
 | Number box only | `number(...)` / `slider(...).last().boxOnly()` | `"type": "number"` or `"boxOnly": true` |
 | **Slider only** | `sliderOnly(...)` / `slider(...).last().sliderOnly()` | `"type": "sliderOnly"` or `"sliderOnly": true` |
-| **Cycle button** | `cycle(key, label, tooltip, Map<Integer,String>, value, default, save)` | `"type": "cycle"` with `"options": {"1234": "mod.key"}` |
-| String cycle | `cycleString(key, label, tooltip, Map<String,String>, value, default, save)` | same, non-numeric option keys |
+| **Cycle button** | `cycle(key, label, tooltip, Map<Integer,UiText>, value, default, save)` | `"type": "cycle"` with `"options": {"1234": "mod.key"}` |
+| String cycle | `cycleString(key, label, tooltip, Map<String,UiText>, value, default, save)` | same, non-numeric option keys |
 | Text box | `string(...)` | `"type": "string"` |
 | Text / action | `text(...)` / `action(...)` | `"type": "text"` / `"type": "action"` |
 
-Cycle dictionary: the **key** is the value written into config (integers such as `1234`, or strings), the **value** is a translation key resolved when the page is built. Left click steps forward in `LinkedHashMap` insertion order; right click steps backward. Dictionary order is never sorted numerically.
+Cycle dictionary: the **key** is the value written into config (integers such as `1234`, or strings), the **value** is the label (`UiText`, usually `UiText.translate(...)`). Left click steps forward in `LinkedHashMap` insertion order; right click steps backward. Dictionary order is never sorted numerically.
+
+## Text: `UiText` vs `Component`
+
+Minecraft and Fabric screens already speak text components (`Component`), and this library does **not** reinvent that. The only reason `smile_libbox.api.ui.UiText` exists is that the config screen (`ConfigScreen`) lives in the plain-Java layer and has to measure label columns, wrap and truncate **before the current language is known** — a `Component` type cannot appear there without pinning the dependent jar to one game version.
+
+`UiText` is just a **carrier that lets a text component cross that plain-Java boundary**. Four forms map to the four usual vanilla spellings:
+
+```java
+UiText.component(Component.translatable("my_mod.opt"))   // existing component → passed through untouched
+UiText.translate("my_mod.opt", arg)                      // translation key + args
+UiText.literal("raw")                                    // literal, %s not expanded
+UiText.json("{\"text\":\"Click\",\"clickEvent\":{...}}")   // full component JSON
+```
+
+Conversion happens exactly once on the client (`VersionedScreen.toComponent`): literals via `Component.literal`, keys via `Component.translatable`, JSON via the version-specific deserializer, and **an existing component is returned as-is**. That is what makes `clickEvent` / `hoverEvent` / gradients available on buttons, tabs, labels, tooltips, notifications and the HUD bar.
+
+Direct `Component` shortcuts exist too: `Notifications.showComponent(...)` and `Info.showComponent(...)`.
 
 Conditional tooltip — declare it on any value-bearing row, including cycle rows:
 

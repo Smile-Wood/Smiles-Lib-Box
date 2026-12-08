@@ -9,8 +9,20 @@ package smile_libbox.api.ui;
  */
 public interface UiScreen {
 
-	/** 已经翻译好的标题文本。 */
-	String title();
+	/**
+	 * 窗口标题。可以是字面量、翻译键或文本组件 JSON（见 {@link UiText}）。
+	 *
+	 * <p>默认实现把 {@link #titleString()} 当字面量，所以老的
+	 * {@code public String title() { ... }} 实现只要改个名字就还能编译。</p>
+	 */
+	default UiText title() {
+		return UiText.of(this.titleString());
+	}
+
+	/** 纯文本标题的旧入口；覆写 {@link #title()} 之后本方法不再被调用。 */
+	default String titleString() {
+		return "";
+	}
 
 	/** 父界面句柄（由 {@link Ui#currentScreen()} 取得），可为 {@code null}。 */
 	Object parent();

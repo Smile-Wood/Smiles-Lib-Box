@@ -22,6 +22,7 @@ import smile_libbox.api.ui.Ui;
 import smile_libbox.api.ui.UiCanvas;
 import smile_libbox.api.ui.UiHost;
 import smile_libbox.api.ui.UiScreen;
+import smile_libbox.api.ui.UiText;
 import smile_libbox.api.ui.UiTooltip;
 
 import java.util.ArrayList;
@@ -78,8 +79,36 @@ public final class VersionedScreen extends Screen implements UiHost {
 	private int pendingTipY;
 
 	public VersionedScreen(UiScreen spec) {
-		super(Component.literal(spec.title()));
+		super(toComponent(spec.title()));
 		this.spec = spec;
+	}
+
+	/**
+	 * {@link UiText} → {@code Component}：三种形态各走各的路。
+	 *
+	 * <p>这是整个 UI 唯一把「模组自定义的文字」变成游戏文本的地方，所以翻译键、
+	 * 点击事件、悬停事件全在这里落地：</p>
+	 * <ul>
+	 *   <li>{@link UiText.Kind#LITERAL} → {@code Component.literal}，原样显示，
+	 *       不解析 {@code %s}；</li>
+	 *   <li>{@link UiText.Kind#TRANSLATABLE} → {@code Component.translatable}，
+	 *       参数按 {@code %s} / {@code %1$s} 填；</li>
+	 *   <li>{@link UiText.Kind#JSON} → {@link #parseComponent}；</li>
+	 *   <li>{@link UiText.Kind#COMPONENT} → <b>原样返回</b>。原版 API 本来就用
+	 *       {@code Component}，调用方直接给现成的组件时不该被拆开重组。</li>
+	 * </ul>
+	 */
+	public static Component toComponent(UiText text) {
+		UiText value = UiText.orEmpty(text);
+		return switch (value.kind) {
+			case LITERAL -> Component.literal(value.value);
+			case TRANSLATABLE -> Component.translatable(value.value, value.args);
+			case JSON -> parseComponent(value.value);
+			// 已经是 Component：原样透传，一个字段都不动
+			// （于是原版 API 构造的 clickEvent / hoverEvent / 颜色全部保留）
+			case COMPONENT -> value.payload instanceof Component component
+					? component : Component.literal(String.valueOf(value.payload));
+		};
 	}
 
 	public UiScreen spec() {
@@ -107,6 +136,12 @@ public final class VersionedScreen extends Screen implements UiHost {
 	@Override
 	public int textWidth(String value) {
 		return this.font.width(value == null ? "" : value);
+	}
+
+	@Override
+	public int textWidth(UiText text) {
+		// 标签列宽必须按「真正会显示的文字」算：翻译键、JSON 都要先变成 Component
+		return this.font.width(toComponent(text));
 	}
 
 	/**
@@ -256,8 +291,8 @@ public final class VersionedScreen extends Screen implements UiHost {
 	}
 
 	@Override
-	public int button(int x, int y, int w, int h, String label, Runnable onPress) {
-		Button widget = Button.builder(Component.literal(label == null ? "" : label),
+	public int button(int x, int y, int w, int h, UiText label, Runnable onPress) {
+		Button widget = Button.builder(toComponent(label),
 				b -> onPress.run()).bounds(x, y, w, h).build();
 		this.register(widget);
 		int id = this.nextButtonId++;
@@ -334,10 +369,10 @@ public final class VersionedScreen extends Screen implements UiHost {
 	//?}
 
 	@Override
-	public void buttonText(int id, String label) {
+	public void buttonText(int id, UiText label) {
 		AbstractWidget widget = this.widgets.get(id);
 		if (widget != null) {
-			widget.setMessage(Component.literal(label == null ? "" : label));
+			widget.setMessage(toComponent(label));
 		}
 	}
 
@@ -506,7 +541,7 @@ public final class VersionedScreen extends Screen implements UiHost {
 	 */
 	@Override
 	public void notify(String translationKey, Object... args) {
-		Notifications.show(Component.translatable(translationKey, args), 0);
+		Notifications.show(UiText.translate(translationKey, args), 0);
 	}
 
 	// ------------------------------------------------------------------ Screen 生命周期
@@ -575,13 +610,14 @@ public final class VersionedScreen extends Screen implements UiHost {
 		}
 		List<Component> components = new ArrayList<>(this.pendingTipLines.size());
 		for (UiTooltip line : this.pendingTipLines) {
-			// 每行各自上色：argb 为 0 的行跟随原版默认色
-			Style style = line.argb == 0
-					? Style.EMPTY
-					: Style.EMPTY.withColor(line.argb & 0xFFFFFF);
-			Component base = line.componentJson == null
-					? Component.literal(line.text) : parseComponent(line.componentJson);
-			components.add(base.copy().withStyle(style));
+			Component base = toComponent(line.text);
+			// 每行各自上色：argb 为 0 的行跟随原版默认色。
+			// 关键是用 withStyle 只改颜色，不动 clickEvent / hoverEvent ——
+			// 原先走「先取文本再 copy」会把整段 JSON 里的事件丢掉。
+			if (line.argb != 0) {
+				base = base.copy().withStyle(Style.EMPTY.withColor(line.argb & 0xFFFFFF));
+			}
+			components.add(base);
 		}
 		//? if >=26.2 {
 		/*graphics.setComponentTooltipForNextFrame(this.font, components,
@@ -1157,23 +1193,25 @@ public final class VersionedScreen extends Screen implements UiHost {
 
 		@Override
 		//? if >=26.2 {
-		/*public void text(String value, int x, int y, int argb, boolean shadow) {
-			this.graphics.text(this.font, value, x, y, argb, shadow);
+		/*public void text(UiText value, int x, int y, int argb, boolean shadow) {
+			this.graphics.text(this.font, toComponent(value), x, y, argb, shadow);
 		}
 		*///?} else {
-		public void text(String value, int x, int y, int argb, boolean shadow) {
-			this.graphics.drawString(this.font, value, x, y, argb, shadow);
+		public void text(UiText value, int x, int y, int argb, boolean shadow) {
+			this.graphics.drawString(this.font, toComponent(value), x, y, argb, shadow);
 		}
 		//?}
 
 		@Override
 		//? if >=26.2 {
-		/*public void centered(String value, int x, int y, int argb) {
-			this.graphics.centeredText(this.font, value, x, y, argb);
+		/*public void centered(UiText value, int x, int y, int argb) {
+			Component text = toComponent(value);
+			this.graphics.centeredText(this.font, text, x, y, argb);
 		}
 		*///?} else {
-		public void centered(String value, int x, int y, int argb) {
-			this.graphics.drawCenteredString(this.font, value, x, y, argb);
+		public void centered(UiText value, int x, int y, int argb) {
+			Component text = toComponent(value);
+			this.graphics.drawCenteredString(this.font, text, x, y, argb);
 		}
 		//?}
 
@@ -1190,6 +1228,38 @@ public final class VersionedScreen extends Screen implements UiHost {
 		@Override
 		public int textWidth(String value) {
 			return this.font.width(value);
+		}
+
+		@Override
+		public int textWidth(UiText value) {
+			// 翻译键要先翻、JSON 要先解析，否则量出来的是「键名」和「JSON 原文」的长度
+			UiText text = UiText.orEmpty(value);
+			return this.font.width(toComponent(text));
+		}
+
+		@Override
+		public UiText fit(UiText value, int maxWidth) {
+			UiText text = UiText.orEmpty(value);
+			if (text.kind != UiText.Kind.LITERAL) {
+				// 翻译键 / JSON 不截断：截 JSON 会切出半截花括号，截翻译键会显示键名残片
+				return text;
+			}
+			return UiText.literal(this.fit(text.value, maxWidth));
+		}
+
+		@Override
+		public List<UiText> wrap(UiText value, int maxWidth) {
+			UiText text = UiText.orEmpty(value);
+			if (text.kind != UiText.Kind.LITERAL) {
+				// 同上：非字面量不做折行，宁可略微超宽也不要画错内容
+				return List.of(text);
+			}
+			List<String> lines = this.wrap(text.value, maxWidth);
+			List<UiText> out = new ArrayList<>(lines.size());
+			for (String line : lines) {
+				out.add(UiText.literal(line));
+			}
+			return out;
 		}
 
 		@Override

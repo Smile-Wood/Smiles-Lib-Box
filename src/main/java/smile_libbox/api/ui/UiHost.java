@@ -29,13 +29,33 @@ public interface UiHost {
 	int textWidth(String value);
 
 	/**
+	 * 文字组件的像素宽度 —— 翻译键要先翻译、JSON 要先解析，只有宿主知道准确值。
+	 *
+	 * <p>默认实现退化成 {@link #textWidth(String)}（用原样字符串量），
+	 * 那只对字面量准确；配置界面在能量准的时候会优先调这个。</p>
+	 */
+	default int textWidth(UiText text) {
+		return this.textWidth(UiText.orEmpty(text).plain());
+	}
+
+	/**
 	 * 添加一个原版按钮，返回库内部的控件 id。
 	 *
-	 * @param label 已经翻译好的文字
+	 * @param label 文字，可以是字面量、翻译键或文本组件 JSON（见 {@link UiText}）
 	 */
-	int button(int x, int y, int width, int height, String label, Runnable onPress);
+	int button(int x, int y, int width, int height, UiText label, Runnable onPress);
 
-	void buttonText(int id, String label);
+	/** 纯文本版，等价于 {@code button(..., UiText.literal(label), ...)}。 */
+	default int button(int x, int y, int width, int height, String label, Runnable onPress) {
+		return this.button(x, y, width, height, UiText.literal(label), onPress);
+	}
+
+	void buttonText(int id, UiText label);
+
+	/** 纯文本版，等价于 {@code buttonText(id, UiText.literal(label))}。 */
+	default void buttonText(int id, String label) {
+		this.buttonText(id, UiText.literal(label));
+	}
 
 	void buttonEnabled(int id, boolean enabled);
 
@@ -182,6 +202,28 @@ public interface UiHost {
 	 */
 	default void tooltip(int mouseX, int mouseY, List<String> lines) {
 		this.tooltip(mouseX, mouseY, lines, 0);
+	}
+
+	/**
+	 * 同 {@link #tooltip(int, int, List)}，但接受 {@link UiText} —— 于是提示里也能
+	 * 带翻译键、点击事件、悬停事件。
+	 */
+	default void tooltipText(int mouseX, int mouseY, List<UiText> lines) {
+		this.tooltipText(mouseX, mouseY, lines, 0);
+	}
+
+	/**
+	 * 同 {@link #tooltipText(int, int, List)}，可以给整条 tooltip 指定文字颜色。
+	 */
+	default void tooltipText(int mouseX, int mouseY, List<UiText> lines, int argb) {
+		if (lines == null || lines.isEmpty()) {
+			return;
+		}
+		List<UiTooltip> tips = new java.util.ArrayList<>(lines.size());
+		for (UiText line : lines) {
+			tips.add(UiTooltip.colored(line, argb));
+		}
+		this.tooltipLines(mouseX, mouseY, tips);
 	}
 
 	/**

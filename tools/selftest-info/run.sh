@@ -32,6 +32,7 @@ if command -v chcp.com >/dev/null 2>&1; then
 fi
 
 "$JAVAC" -encoding UTF-8 -d "$OUT" \
+	src/main/java/smile_libbox/api/ui/UiText.java \
 	src/main/java/smile_libbox/api/hud/Info.java \
 	tools/selftest-info/InfoSelfTest.java
 
