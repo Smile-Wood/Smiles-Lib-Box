@@ -53,29 +53,39 @@ public final class InfoBackend implements Info.Backend {
 	 */
 	private static final int MARGIN = 0;
 	/**
-	 * 单行高度：比图标矮 2px，好在与上方通知弹框之间留出呼吸的缝。
+	 * 单行高度（GUI 缩放前的逻辑单位，实际屏幕像素是它乘以 GUI Scale）。
 	 *
 	 * <p>通知栈按 {@code NotifyBackend.BOTTOM_MARGIN} 抬到 {@code height - 18}，
-	 * 底框下沿落在 {@code height - 16}。屏幕最下面这 16px 就都是信息条的地盘：
+	 * 底框下沿落在 {@code height - 16}。屏幕最下面这 16 个单位就都是信息条的地盘：
 	 * 条高 14、贴底，于是</p>
 	 *
 	 * <pre>
 	 *   通知底框下沿   height - 16
-	 *   缝隙           2px          ← 就是这条缝
+	 *   缝隙           2 单位       ← 就是这条缝
 	 *   信息条          height - 14 ~ height
 	 * </pre>
 	 *
 	 * <p>原本行高 16 时顶边正好顶在 {@code height - 16}，和通知底框严丝合缝地
-	 * 贴在一起，两块深色底框连成一片，看起来像一坨。矮到 14 之后顶上让出 2px，
+	 * 贴在一起，两块深色底框连成一片，看起来像一坨。矮到 14 之后顶上让出 2 单位，
 	 * 两条东西才分得开。</p>
 	 *
-	 * <p>代价是 16×16 的物品图标在 14px 的行里居中后，上下各溢出 1px。裁剪区在
-	 * 垂直方向也各放宽 1px（见 {@code drawBar}），所以图标本身不会被切边 ——
-	 * 顶边最多到 {@code height - 15}，仍在通知底框（{@code height - 16}）之下。</p>
+	 * <p><b>图标跟着缩放，不裁切。</b>物品贴图是 16×16，比行高多 2，但没必要为这
+	 * 2 个单位去裁掉图标四周的像素 —— {@code drawCell} 会把 pose 缩放
+	 * {@link #ITEM_SCALE} 再画，图标整体缩到 14 见方、正好填满行高，四边完整。
+	 * 逻辑单位缩了不代表看得糊：真正的屏幕像素是逻辑单位乘 GUI Scale，
+	 * 3 倍缩放下 14 单位仍是 42 物理像素，比原版快捷栏里的图标清楚得多。</p>
 	 */
 	private static final int ROW_H = 14;
-	/** 物品格边长（原版物品图标就是 16×16，直接用原生尺寸最清晰）。 */
+	/** 物品贴图的原始边长（16×16，见 {@link #ITEM_SCALE} 的推导）。 */
 	private static final int CELL = 16;
+	/**
+	 * 物品绘制时的缩放比：让 16×16 的贴图正好落进 {@link #ROW_H} 高的行里。
+	 *
+	 * <p>用缩放而不是裁剪，是因为裁掉的是贴图四边本身 —— 方块类物品的边缘会被
+	 * 削掉一圈，看起来像缺角。缩放虽然会重采样，但 0.875 的倍率在 2~4 倍 GUI
+	 * 缩放下几乎看不出差别。</p>
+	 */
+	private static final float ITEM_SCALE = (float) ROW_H / (float) CELL;
 	/** 原版字形高度（{@code Font.lineHeight} 是 9，实际墨迹高 8）。 */
 	private static final int FONT_H = 8;
 	/** 元素之间的水平间距。 */
@@ -112,6 +122,14 @@ public final class InfoBackend implements Info.Backend {
 	private static Method renderItem;
 	private static Method scissorOn;
 	private static Method scissorOff;
+	/** {@code GuiGraphics.pose()}；拿到就说明图标可以缩放而不是被裁。 */
+	private static Method poseGet;
+	private static Method posePush;
+	private static Method posePop;
+	private static Method poseTranslate;
+	private static Method poseScale;
+	/** 缩放参数要不要补第三个 0（PoseStack 是三参，Matrix3x2fStack 是两参）。 */
+	private static boolean poseIs3d;
 	private static boolean reflectionResolved;
 	private static boolean failedLogged;
 
@@ -258,14 +276,15 @@ public final class InfoBackend implements Info.Backend {
 		int rowTop = y + Math.round(offset);
 
 		// 一直裁到条的矩形之内，两个来源的溢出一起挡掉：
-		//   ① 滚动时内容临时凸出（行高正好等于物品格高，没有余量）
+		//   ① 滚动时内容临时凸出（内容整体在纵向位移）
 		//   ② 极端窄屏下内容比被钳过的条框还宽
 		// 贴边之后这两点尤其要紧：漏出去的那一像素会直接落在屏幕边缘或压到快捷栏上。
 		//
-		// 垂直方向上下各放宽 1px：行高 14 比物品图标（16）矮，图标居中后上下各溢出
-		// 1px。不放宽就会被切掉一圈边，方块类物品尤其明显。放宽这 1px 不影响
-		// 与上方通知框的间距 —— 图标顶边落在 height-15，通知底框下沿在 height-16。
-		boolean clipped = beginClip(graphics, x, y - 1, x + barW, y + ROW_H + 1);
+		// 图标走 pose 缩放时本来就画在行内，不用放宽；只有 pose 探测失败、退回
+		// 原尺寸绘制时，16×16 的贴图才会上下各溢出 1，那时把裁剪区各放宽 1px，
+		// 免得把图标四周削掉一圈。
+		int clipPad = poseReady() ? 0 : 1;
+		boolean clipped = beginClip(graphics, x, y - clipPad, x + barW, y + ROW_H + clipPad);
 		try {
 			for (Cell cell : cells) {
 				drawCell(graphics, font, cell, contentX + cell.left, rowTop, alpha);
@@ -313,17 +332,20 @@ public final class InfoBackend implements Info.Backend {
 	}
 
 	/**
-	 * 把一个资源画出来：物品走 renderItem，其它当文字。
+	 * 把一个资源画出来：物品走 renderItem（带缩放），其它当文字。
 	 *
 	 * @param rowTop 这一行的顶边（不含任何元素自身的偏移），各元素按自己的高度
-	 *               在行内居中。物品 16px 高于 14px 的行，上下各溢出 1px，
-	 *               由调用方的裁剪挡掉；文字 8px 居中，不溢出。
+	 *               在行内居中。物品靠 pose 缩到行高，不靠裁剪削边。
 	 */
 	private void drawCell(Object graphics, Object font, Cell cell, int x, int rowTop, float alpha)
 			throws Exception {
 		if (cell.item != null && renderItem != null) {
 			// 物品自带颜色，不参与淡入淡出（改 alpha 要开混合，代价不值）
-			renderItem.invoke(graphics, cell.item, x, rowTop + (ROW_H - CELL) / 2);
+			// 缩放路线：缩到 ROW_H 见方后从 rowTop 起铺，正好填满整行；
+			// 退路（拿不到 pose）：按原尺寸画，上下各溢出 1 由裁剪兜住。
+			if (!itemScaled(graphics, cell.item, x, rowTop)) {
+				renderItem.invoke(graphics, cell.item, x, rowTop + (ROW_H - CELL) / 2);
+			}
 			return;
 		}
 		if (cell.chip) {
@@ -334,6 +356,49 @@ public final class InfoBackend implements Info.Backend {
 		// 字形高 8，在行内垂直居中
 		int textY = rowTop + (ROW_H - FONT_H) / 2;
 		drawString.invoke(graphics, font, cell.text, x, textY, withAlpha(TEXT_COLOR, alpha), false);
+	}
+
+	/** pose 栈探测齐了，图标就能缩放绘制、不会被裁剪削边。 */
+	private static boolean poseReady() {
+		return poseGet != null && posePush != null && poseScale != null;
+	}
+
+	/**
+	 * 用 pose 把物品缩到 {@link #ROW_H} 见方再画；pose 拿不到就返回 {@code false}，
+	 * 由调用方按原尺寸直接画（宁可略微溢出，也不画不出来）。
+	 *
+	 * <p>顺序必须是「平移 → 缩放 → 在原点画」：贴图从左上角开始铺，先把目标位置
+	 * 移过去、再缩放，图就落在 {@code (x, y)} 起、{@code ROW_H} 见方的框里。</p>
+	 */
+	private boolean itemScaled(Object graphics, Object item, int x, int y) throws Exception {
+		if (!poseReady()) {
+			return false;
+		}
+		Object stack = poseGet.invoke(graphics);
+		if (stack == null) {
+			return false;
+		}
+		posePush.invoke(stack);
+		try {
+			if (poseTranslate != null) {
+				if (poseIs3d) {
+					poseTranslate.invoke(stack, (float) x, (float) y, 0.0F);
+				} else {
+					poseTranslate.invoke(stack, (float) x, (float) y);
+				}
+			}
+			if (poseIs3d) {
+				poseScale.invoke(stack, ITEM_SCALE, ITEM_SCALE, 1.0F);
+			} else {
+				poseScale.invoke(stack, ITEM_SCALE, ITEM_SCALE);
+			}
+			renderItem.invoke(graphics, item, 0, 0);
+			return true;
+		} finally {
+			if (posePop != null) {
+				posePop.invoke(stack);
+			}
+		}
 	}
 
 	/**
@@ -512,7 +577,9 @@ public final class InfoBackend implements Info.Backend {
 			}
 			Piece p = new Piece();
 			p.item = stack;
-			p.width = CELL;
+			// 占位宽 = 缩放后的实际宽度（ROW_H 见方），不是贴图原始的 16。
+			// 用 CELL 会让每个图标后面多出 2 单位的空气，排出来的间距看着忽宽忽窄。
+			p.width = ROW_H;
 			return p;
 		}
 		// 资源本身也可以是 UiText（翻译键 / 带点击事件的 JSON）
@@ -589,6 +656,8 @@ public final class InfoBackend implements Info.Backend {
 				int.class, int.class, int.class, int.class);
 		scissorOff = find(type, "disableScissor", void.class);
 
+		resolvePose(type, graphics);
+
 		Minecraft client = Minecraft.getInstance();
 		if (client != null && client.font != null) {
 			Class<?> fontType = client.font.getClass();
@@ -610,6 +679,53 @@ public final class InfoBackend implements Info.Backend {
 		if (renderItem == null) {
 			renderItem = find(type, "renderFakeItem", void.class, ItemStack.class, int.class, int.class);
 		}
+	}
+
+	/**
+	 * 解析 pose 栈：图标要缩到行高里，靠的就是它。
+	 *
+	 * <p>两套体系，只差方法名和 z 分量：</p>
+	 * <ul>
+	 *   <li>1.20.1 ~ 1.21.5 —— {@code com.mojang.blaze3d.vertex.PoseStack}：
+	 *       {@code pushPose/popPose} + {@code translate(float,float,float)} /
+	 *       {@code scale(float,float,float)}；</li>
+	 *   <li>1.21.8 ~ 26.2 —— {@code org.joml.Matrix3x2fStack}：
+	 *       {@code pushMatrix/popMatrix} + {@code translate(float,float)} /
+	 *       {@code scale(float,float)}。</li>
+	 * </ul>
+	 *
+	 * <p>先按三参探测，探不到再按两参，{@link #poseIs3d} 记住结果。</p>
+	 */
+	private static void resolvePose(Class<?> graphicsType, Object graphics) {
+		poseGet = find(graphicsType, "pose", null);
+		if (poseGet == null) {
+			return;
+		}
+		Class<?> stack = poseGet.getReturnType();
+		try {
+			Object value = poseGet.invoke(graphics);
+			if (value != null) {
+				stack = value.getClass();
+			}
+		} catch (Throwable ignored) {
+			// 拿不到实例就用声明类型，够探测方法名了
+		}
+
+		posePush = find(stack, "pushPose", null);
+		posePop = find(stack, "popPose", null);
+		if (posePush != null) {
+			poseIs3d = true;
+			poseTranslate = find(stack, "translate", null,
+					float.class, float.class, float.class);
+			poseScale = find(stack, "scale", null, float.class, float.class, float.class);
+			return;
+		}
+
+		posePush = find(stack, "pushMatrix", null);
+		posePop = find(stack, "popMatrix", null);
+		poseIs3d = false;
+		poseTranslate = find(stack, "translate", null, float.class, float.class);
+		poseScale = find(stack, "scale", null, float.class, float.class);
 	}
 
 	private static Method find(Class<?> type, String name, Class<?> returnType, Class<?>... params) {
