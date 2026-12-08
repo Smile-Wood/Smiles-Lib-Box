@@ -14,6 +14,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import smile_libbox.api.notify.Notifications;
+import smile_libbox.client.compat.HudState;
 
 /**
  * 在<b>任何已打开的界面</b>（含主菜单、暂停菜单、模组配置页）全部画完之后画通知栈。
@@ -73,12 +74,11 @@ public abstract class LibNotificationsScreenMixin {
 		if (client == null) {
 			return;
 		}
-		//? if <26.2 {
-		// F1 隐藏 HUD 时界面本身仍在，但通知属于 HUD，一起藏
-		if (client.options != null && client.options.hideGui) {
+		// F1 隐藏 HUD 时界面本身仍在，但通知属于 HUD，一起藏 ——
+		// 否则「清屏」之后左下角还挂着一块底框，等于没清干净。
+		if (HudState.hidden()) {
 			return;
 		}
-		//?}
 		// 分层完全交给 NotifyBackend：它会把底框与文字各开一层（1.21.8+ 的
 		// 渲染状态会重排同层内容，只靠「画在最后」保不住前后关系）。
 		Notifications.render(graphics, client.getWindow().getGuiScaledWidth(),

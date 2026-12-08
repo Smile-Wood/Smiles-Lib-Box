@@ -59,8 +59,10 @@ Across namespace generations (1.20.1–1.21.11 intermediary vs. 26.2 official na
 
 ## In-game HUD bar (`hud.Info`)
 
-A narrow strip pinned to the bottom-left or bottom-right, drawn on the HUD layer only —
-it disappears with the HUD when any screen is open, and never draws over menus.
+A narrow strip pinned to the bottom-left or bottom-right that **follows the vanilla HUD**:
+while the HUD renders, it renders; pressing F1 to hide the HUD hides it too. Screens like
+chat or inventory keep the HUD rendering, so the bar stays; the title and pause screens have
+no HUD, so nothing is drawn there.
 
 ```java
 Info bar = Info.create(Info.Anchor.LEFT, 120);        // width is a hard cap

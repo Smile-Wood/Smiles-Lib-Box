@@ -16,15 +16,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import smile_libbox.api.hud.Info;
 import smile_libbox.api.notify.Notifications;
+import smile_libbox.client.compat.HudState;
 
 /**
  * 在 HUD 渲染结束后画通知栈与信息条 —— 负责「游戏内、没有打开界面」这一种情形。
  *
  * <p>有界面时（含主菜单）由 {@code LibNotificationsScreenMixin} 负责通知；
- * <b>信息条刻意不进那条路径</b>：它是 HUD 元件，打开任何界面都该整条消失，
- * 而不像通知那样需要「在哪都能看见」。</p>
+ * 信息条只看「原版 HUD 有没有在画」，有界面但 HUD 仍在渲染时它照样在
+ * （打开背包、聊天框就是这种情形），F1 清屏时则跟着一起消失。</p>
  *
- * <p>原版只在没有界面时才会渲染 HUD，所以这里天然就是「纯游戏内」，
+ * <p>原版只在没有界面时才会渲染 HUD，所以通知在这里天然就是「纯游戏内」，
  * 不会和界面那条路径叠影。</p>
  *
  * <p>为什么挂在 HUD 而不是帧末的 GameRenderer：HUD 渲染时 GUI 投影矩阵已经是好的，
@@ -67,35 +68,33 @@ public abstract class LibNotificationsMixin {
 	*///?}
 
 	private static void drawAll(Object graphics) {
-		if (!clientReady() || graphics == null) {
+		if (graphics == null) {
+			return;
+		}
+		// 原版 HUD 被 F1 藏起来了，我们也不画：两个元件都是 HUD 的一部分，
+		// 清屏就该真的清干净。（旧版这条判断其实由原版自己拦住了，26.2 的
+		// Hud#extractRenderState 在被隐藏时仍会调用，所以必须显式判一次。）
+		if (HudState.hidden()) {
+			return;
+		}
+		if (!Notifications.available() && !Info.available()) {
 			return;
 		}
 		Minecraft client = Minecraft.getInstance();
+		if (client == null || client.options == null) {
+			return;
+		}
 		int width = client.getWindow().getGuiScaledWidth();
 		int height = client.getWindow().getGuiScaledHeight();
-		Notifications.render(graphics, width, height);
-		// 信息条与通知共用这一层：都是 HUD 元件，同进同退
-		Info.render(graphics, width, height);
-	}
 
-	/**
-	 * 这一帧该不该画：库可用、没隐藏 HUD、也没有打开界面。
-	 *
-	 * <p>26.2 的 {@code hideGui} 已移出 {@code Options}，当前界面也挪进了
-	 * {@code Gui.screen()}，那部分判断放在下面的条件块里。</p>
-	 */
-	private static boolean clientReady() {
-		if (!Notifications.available() && !Info.available()) {
-			return false;
+		// 通知：有界面时由 LibNotificationsScreenMixin 负责，这里只画「纯游戏内」，
+		// 否则同一条通知会在 HUD 与界面两条路径上各画一遍。
+		if (!HudState.screenOpen()) {
+			Notifications.render(graphics, width, height);
 		}
-		Minecraft client = Minecraft.getInstance();
-		if (client == null || client.options == null) {
-			return false;
-		}
-		//? if <26.2 {
-		return !client.options.hideGui && client.screen == null;
-		//?} else {
-		/*return client.gui != null && client.gui.screen() == null;
-		*///?}
+		// 信息条：只跟原版 HUD 同命 —— 原版 HUD 在画，它就画。
+		// 刻意不看「有没有打开界面」：打开聊天框、背包时原版 HUD 仍在渲染，
+		// 信息条也该跟着在。F1 的情况上面已经拦掉了。
+		Info.render(graphics, width, height);
 	}
 }
