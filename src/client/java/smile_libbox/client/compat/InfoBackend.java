@@ -53,16 +53,27 @@ public final class InfoBackend implements Info.Backend {
 	 */
 	private static final int MARGIN = 0;
 	/**
-	 * 单行高度：正好吃掉通知栈让出来的那一条底边。
+	 * 单行高度：比图标矮 2px，好在与上方通知弹框之间留出呼吸的缝。
 	 *
-	 * <p>通知栈按 {@code NotifyBackend.BOTTOM_MARGIN} 抬到
-	 * {@code height - 18}（底框下沿落在 {@code height - 16}），屏幕最下面这 16px
-	 * 一直是空的。信息条就住这条缝里，两条东西垂直上严丝合缝、谁也不盖谁；
-	 * 16 也正好等于原版物品图标的尺寸，物品能按原生大小画，不缩放、不缺角。</p>
+	 * <p>通知栈按 {@code NotifyBackend.BOTTOM_MARGIN} 抬到 {@code height - 18}，
+	 * 底框下沿落在 {@code height - 16}。屏幕最下面这 16px 就都是信息条的地盘：
+	 * 条高 14、贴底，于是</p>
 	 *
-	 * <p>原来用 18 + 距底 6，整条往上多占了 8px，直接压住通知底框，看起来又厚又高。</p>
+	 * <pre>
+	 *   通知底框下沿   height - 16
+	 *   缝隙           2px          ← 就是这条缝
+	 *   信息条          height - 14 ~ height
+	 * </pre>
+	 *
+	 * <p>原本行高 16 时顶边正好顶在 {@code height - 16}，和通知底框严丝合缝地
+	 * 贴在一起，两块深色底框连成一片，看起来像一坨。矮到 14 之后顶上让出 2px，
+	 * 两条东西才分得开。</p>
+	 *
+	 * <p>代价是 16×16 的物品图标在 14px 的行里居中后，上下各溢出 1px。裁剪区在
+	 * 垂直方向也各放宽 1px（见 {@code drawBar}），所以图标本身不会被切边 ——
+	 * 顶边最多到 {@code height - 15}，仍在通知底框（{@code height - 16}）之下。</p>
 	 */
-	private static final int ROW_H = 16;
+	private static final int ROW_H = 14;
 	/** 物品格边长（原版物品图标就是 16×16，直接用原生尺寸最清晰）。 */
 	private static final int CELL = 16;
 	/** 原版字形高度（{@code Font.lineHeight} 是 9，实际墨迹高 8）。 */
@@ -242,16 +253,22 @@ public final class InfoBackend implements Info.Backend {
 		}
 
 		int contentX = x + ACCENT_W + PAD_X;
-		int baseY = y + (ROW_H - CELL) / 2 + Math.round(offset);
+		// 传「这一行的顶边」，不是某个元素的基线：物品与文字高度不同，
+		// 各自在 drawCell 里按自己的尺寸居中，才不会叠加偏移。
+		int rowTop = y + Math.round(offset);
 
 		// 一直裁到条的矩形之内，两个来源的溢出一起挡掉：
 		//   ① 滚动时内容临时凸出（行高正好等于物品格高，没有余量）
 		//   ② 极端窄屏下内容比被钳过的条框还宽
 		// 贴边之后这两点尤其要紧：漏出去的那一像素会直接落在屏幕边缘或压到快捷栏上。
-		boolean clipped = beginClip(graphics, x, y, x + barW, y + ROW_H);
+		//
+		// 垂直方向上下各放宽 1px：行高 14 比物品图标（16）矮，图标居中后上下各溢出
+		// 1px。不放宽就会被切掉一圈边，方块类物品尤其明显。放宽这 1px 不影响
+		// 与上方通知框的间距 —— 图标顶边落在 height-15，通知底框下沿在 height-16。
+		boolean clipped = beginClip(graphics, x, y - 1, x + barW, y + ROW_H + 1);
 		try {
 			for (Cell cell : cells) {
-				drawCell(graphics, font, cell, contentX + cell.left, baseY, alpha);
+				drawCell(graphics, font, cell, contentX + cell.left, rowTop, alpha);
 			}
 		} finally {
 			if (clipped) {
@@ -295,21 +312,27 @@ public final class InfoBackend implements Info.Backend {
 		return w;
 	}
 
-	/** 把一个资源画出来：物品走 renderItem，其它当文字。 */
-	private void drawCell(Object graphics, Object font, Cell cell, int x, int y, float alpha)
+	/**
+	 * 把一个资源画出来：物品走 renderItem，其它当文字。
+	 *
+	 * @param rowTop 这一行的顶边（不含任何元素自身的偏移），各元素按自己的高度
+	 *               在行内居中。物品 16px 高于 14px 的行，上下各溢出 1px，
+	 *               由调用方的裁剪挡掉；文字 8px 居中，不溢出。
+	 */
+	private void drawCell(Object graphics, Object font, Cell cell, int x, int rowTop, float alpha)
 			throws Exception {
 		if (cell.item != null && renderItem != null) {
 			// 物品自带颜色，不参与淡入淡出（改 alpha 要开混合，代价不值）
-			renderItem.invoke(graphics, cell.item, x, y);
+			renderItem.invoke(graphics, cell.item, x, rowTop + (ROW_H - CELL) / 2);
 			return;
 		}
 		if (cell.chip) {
 			// …+N 给一层底，数字才在深色底框上分得清
-			fill.invoke(graphics, x - 2, y + 2, x + cell.width, y + CELL - 2,
+			fill.invoke(graphics, x - 2, rowTop + 2, x + cell.width, rowTop + ROW_H - 2,
 					withAlpha(CHIP_BG, alpha));
 		}
-		// 字形高 8，垂直居中到 16px 的行里
-		int textY = y + (CELL - FONT_H) / 2;
+		// 字形高 8，在行内垂直居中
+		int textY = rowTop + (ROW_H - FONT_H) / 2;
 		drawString.invoke(graphics, font, cell.text, x, textY, withAlpha(TEXT_COLOR, alpha), false);
 	}
 
