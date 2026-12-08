@@ -71,7 +71,10 @@ bar.change(GOLD_INGOT, EMERALD, "换成绿宝石");          // swap by content,
 
 | Rule | Behaviour |
 | --- | --- |
-| Length | Locked to the value passed to `create`, clamped to *screen edge → vanilla hotbar* minus `reserve`. Content folds, never stretches the bar. |
+| Length | Follows the content (short content, short bar); the value passed to `create` is a **cap**, further clamped to *screen edge → vanilla hotbar* minus `reserve`. Content folds, never stretches the bar. |
+| Size | 16px tall, flush with the bottom edge — it sits in the gap the notification stack leaves open, so the two never overlap vertically. |
+| Backdrop | Same translucent black as the old notification popup (~50%), sized to the content instead of being one wide black slab. |
+| Layering | Drawn on the same stratum as the vanilla HUD (no extra stratum), so it covers HUD content without floating above everything. |
 | Refresh | One row scrolls up, the whole row together — no per-item stagger, no horizontal sliding, no width animation. |
 | `change(old, new)` | Matches by resource content, moves the new one to the front **without** the scroll animation (swapping an icon shouldn't flash the row). |
 | `change(old, new, text)` | Same, plus the text animates in. If the old resource was already first, the icon does not replay either. |

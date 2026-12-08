@@ -34,10 +34,13 @@ public final class NotifyBackend implements Notifications.Backend {
 	 * 重叠，横向够宽时必然撞在一起。谁在上层只决定「谁盖谁」，重叠本身不会被
 	 * 任何分层修好。</p>
 	 *
-	 * <p>所以不再赌分层：底边留出 16px，反正 {@code height - 10} 之上。代价只是
-	 * 通知整体抬高 12px，游戏内观感几乎没区别。</p>
+	 * <p>所以不再赌分层：底边留出 18px，反正 {@code height - 10} 之上。这 18px
+	 * 里，通知底框实际下沿落在 {@code height - 16}（{@code LINE_HEIGHT + BG_PAD}
+	 * 之后），屏幕上就多出正好 16px 的空缝 —— 那是给游戏内信息条
+	 * （{@code InfoBackend}）主动让出来的位置，信息条高 16、贴屏幕底边住进去，
+	 * 两者垂直上严丝合缝、谁也不盖谁。</p>
 	 */
-	private static final int BOTTOM_MARGIN = 16;
+	private static final int BOTTOM_MARGIN = 18;
 	private static final int LINE_HEIGHT = 9;
 	/**
 	 * 底框相对文字的垂直余量（上下各一份）。

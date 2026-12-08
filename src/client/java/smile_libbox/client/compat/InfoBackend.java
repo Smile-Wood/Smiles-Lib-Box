@@ -43,20 +43,38 @@ public final class InfoBackend implements Info.Backend {
 	private static final int HOTBAR_WIDTH = 182;
 	/** 条与屏幕边缘的留白。 */
 	private static final int MARGIN = 4;
-	/** 单行高度：要容得下 16×16 的物品图标。 */
-	private static final int ROW_H = 18;
+	/**
+	 * 单行高度：正好吃掉通知栈让出来的那一条底边。
+	 *
+	 * <p>通知栈按 {@code NotifyBackend.BOTTOM_MARGIN} 抬到
+	 * {@code height - 18}（底框下沿落在 {@code height - 16}），屏幕最下面这 16px
+	 * 一直是空的。信息条就住这条缝里，两条东西垂直上严丝合缝、谁也不盖谁；
+	 * 16 也正好等于原版物品图标的尺寸，物品能按原生大小画，不缩放、不缺角。</p>
+	 *
+	 * <p>原来用 18 + 距底 6，整条往上多占了 8px，直接压住通知底框，看起来又厚又高。</p>
+	 */
+	private static final int ROW_H = 16;
 	/** 物品格边长（原版物品图标就是 16×16，直接用原生尺寸最清晰）。 */
 	private static final int CELL = 16;
+	/** 原版字形高度（{@code Font.lineHeight} 是 9，实际墨迹高 8）。 */
+	private static final int FONT_H = 8;
 	/** 元素之间的水平间距。 */
 	private static final int GAP = 2;
 	/** 条内左右内边距。 */
-	private static final int PAD_X = 3;
+	private static final int PAD_X = 2;
 	/** 左侧色带宽（挂着哪个模组的标识色）。 */
 	private static final int ACCENT_W = 2;
-	/** 距屏幕底部的距离：抬到版本文本之上，也不和快捷栏抢位置。 */
-	private static final int BOTTOM = 6;
+	/** 距屏幕底部的距离：直接贴底，占满通知栈让出来的缝。 */
+	private static final int BOTTOM = 0;
 
-	private static final int BG_COLOR = 0xE0000000;
+	/**
+	 * 底框颜色：老版通知弹窗同款半透明黑。
+	 *
+	 * <p>原来是 {@code 0xE0000000}（88% 不透明），配上又宽又高的矩形，看上去
+	 * 就是一块黑砖。信息条现在只包住内容（不再是一整条固定宽度的空盒子），
+	 * 又只出现在游戏内，用回聊天框那种约 50% 的底就够读，背景也不会被糊掉。</p>
+	 */
+	private static final int BG_COLOR = 0x80000000;
 	private static final int ACCENT_COLOR = 0xFF4DA3FF;
 	private static final int TEXT_COLOR = 0xFFFFFFFF;
 	private static final int CHIP_BG = 0x33FFFFFF;
@@ -68,11 +86,10 @@ public final class InfoBackend implements Info.Backend {
 
 	private static Method fill;
 	private static Method drawString;
-	private static Method flush;
-	private static Method nextStratum;
 	private static Method fontWidth;
 	private static Method renderItem;
-	private static Method renderItemWithEntity;
+	private static Method scissorOn;
+	private static Method scissorOff;
 	private static boolean reflectionResolved;
 	private static boolean failedLogged;
 
@@ -130,14 +147,16 @@ public final class InfoBackend implements Info.Backend {
 				return;
 			}
 
-			stratum(graphics);
+			// 刻意不另开一层、也不手动提交批次：它是 HUD 元件，要和原版 HUD
+			// 同层同命 —— 同层意味着它按提交顺序排在本帧 HUD 之后，既压得住
+			// HUD 内容，又不会像通知那样被单独提到一个更高的层上。
+			// （通知必须自成一层的理由见 NotifyBackend，信息条没有那个需求。）
 			for (Info bar : BARS) {
 				if (!bar.isVisible()) {
 					continue;
 				}
 				drawBar(graphics, bar, screenWidth, screenHeight, now);
 			}
-			batch(graphics);
 		} catch (Throwable t) {
 			if (!failedLogged) {
 				failedLogged = true;
@@ -156,26 +175,38 @@ public final class InfoBackend implements Info.Backend {
 			return;
 		}
 
+		// 宽度上限：先是使用方给的，再钳到「屏幕边缘 → 原版快捷栏」之内
 		int usable = (screenWidth - HOTBAR_WIDTH) / 2 - bar.reserve() - MARGIN;
-		int width = Math.min(bar.width(), Math.max(40, usable));
-		int x = MARGIN;
-		int y = screenHeight - BOTTOM - ROW_H;
+		int limit = Math.min(bar.width(), Math.max(40, usable));
+		int inner = Math.max(16, limit - ACCENT_W - PAD_X * 2);
+
+		// 先排版，再按内容的实际宽度决定条有多长 —— 内容短条就短，
+		// 不再是一条固定宽度、右边空一大块的盒子。
+		List<Cell> cells = layout(bar, font, inner, now);
+		int contentW = contentWidth(cells);
+		if (contentW <= 0) {
+			return;
+		}
 
 		boolean right = bar.anchor() == Info.Anchor.RIGHT;
 		if (right) {
-			x = screenWidth - MARGIN - width;
+			// 右锚点：先在内容宽度内镜像，再把整条贴到屏幕右侧
+			for (Cell cell : cells) {
+				cell.left = contentW - cell.left - cell.width;
+			}
 		}
 
-		// 底框 + 色带（色带始终贴屏幕外侧：左锚贴左、右锚贴右）
-		fill.invoke(graphics, x, y, x + width, y + ROW_H, BG_COLOR);
+		int barW = ACCENT_W + PAD_X * 2 + contentW;
+		int x = right ? screenWidth - MARGIN - barW : MARGIN;
+		int y = screenHeight - BOTTOM - ROW_H;
+
+		// 底框 + 色带（老版通知弹窗同款：只包住内容、半透明）
+		fill.invoke(graphics, x, y, x + barW, y + ROW_H, BG_COLOR);
 		if (right) {
-			fill.invoke(graphics, x + width - ACCENT_W, y, x + width, y + ROW_H, ACCENT_COLOR);
+			fill.invoke(graphics, x + barW - ACCENT_W, y, x + barW, y + ROW_H, ACCENT_COLOR);
 		} else {
 			fill.invoke(graphics, x, y, x + ACCENT_W, y + ROW_H, ACCENT_COLOR);
 		}
-
-		// 内容：先算好这一帧所有元素相对内容区的坐标，再统一画
-		List<Cell> cells = layout(bar, font, width - ACCENT_W - PAD_X * 2, now);
 
 		// 向上滚一格：整行自下而上补位。变化后 SCROLL_MS 内做一次缓出。
 		float offset = 0.0F;
@@ -188,12 +219,56 @@ public final class InfoBackend implements Info.Backend {
 			alpha = ease;
 		}
 
-		int contentX = right ? (x + ACCENT_W + PAD_X) : (x + ACCENT_W + PAD_X);
+		int contentX = x + ACCENT_W + PAD_X;
 		int baseY = y + (ROW_H - CELL) / 2 + Math.round(offset);
-		for (Cell cell : cells) {
-			int cx = contentX + cell.left;
-			drawCell(graphics, font, cell, cx, baseY, alpha);
+
+		// 滚动时内容会临时凸出条框（行高正好等于物品格高，没有余量），
+		// 裁一下才不至于漏到条外。裁不到就让它略微溢出，不影响可读性。
+		boolean clipped = offset != 0.0F && beginClip(graphics, x, y, x + barW, y + ROW_H);
+		try {
+			for (Cell cell : cells) {
+				drawCell(graphics, font, cell, contentX + cell.left, baseY, alpha);
+			}
+		} finally {
+			if (clipped) {
+				endClip(graphics);
+			}
 		}
+	}
+
+	/** 开裁剪；该版本上没有对应方法就返回 false。 */
+	private static boolean beginClip(Object graphics, int left, int top, int right, int bottom) {
+		if (scissorOn == null) {
+			return false;
+		}
+		try {
+			// 参数是 (x1, y1, x2, y2)，不是 (x, y, w, h)——
+			// 项目内 VersionedScreen 用的也是同一套语义。
+			scissorOn.invoke(graphics, left, top, right, bottom);
+			return true;
+		} catch (Throwable t) {
+			return false;
+		}
+	}
+
+	private static void endClip(Object graphics) {
+		if (scissorOff == null) {
+			return;
+		}
+		try {
+			scissorOff.invoke(graphics);
+		} catch (Throwable ignored) {
+			// 关裁剪失败最多让内容多露一点，不影响后续帧
+		}
+	}
+
+	/** 内容实际占的宽度（最右元素的右边界）。 */
+	private static int contentWidth(List<Cell> cells) {
+		int w = 0;
+		for (Cell cell : cells) {
+			w = Math.max(w, cell.left + cell.width);
+		}
+		return w;
 	}
 
 	/** 把一个资源画出来：物品走 renderItem，其它当文字。 */
@@ -209,9 +284,9 @@ public final class InfoBackend implements Info.Backend {
 			fill.invoke(graphics, x - 2, y + 2, x + cell.width, y + CELL - 2,
 					withAlpha(CHIP_BG, alpha));
 		}
-		int color = withAlpha(TEXT_COLOR, alpha);
-		int textY = cell.chip ? y + 5 : y + (CELL - 8) / 2 + 1;
-		drawString.invoke(graphics, font, cell.text, cell.chip ? x : x, textY, color, false);
+		// 字形高 8，垂直居中到 16px 的行里
+		int textY = y + (CELL - FONT_H) / 2;
+		drawString.invoke(graphics, font, cell.text, x, textY, withAlpha(TEXT_COLOR, alpha), false);
 	}
 
 	/**
@@ -228,8 +303,9 @@ public final class InfoBackend implements Info.Backend {
 	 * 主组贴屏幕外侧（左锚贴左、右锚贴右），副组贴另一侧，互不干扰。
 	 * 这正好覆盖「左边是主信息、右边是状态位」这种用法。</p>
 	 *
-	 * <p>右锚点不单独写一套布局：所有坐标先按「左锚」算好，最后整体水平镜像
-	 * （{@code x' = inner - x - width}）。镜像一次比维护两套逻辑不易出错。</p>
+	 * <p>右锚点的镜像不在这里做：条的实际宽度要等 {@code contentWidth()} 量完才
+	 * 知道，而镜像需要以「内容实际宽度」为基准。这里只负责算出相对内容区左边界
+	 * 的坐标，镜像交给 {@code drawBar}。</p>
 	 */
 	private List<Cell> layout(Info bar, Object font, int inner, long now) {
 		List<Object> items = bar.items();
@@ -300,12 +376,8 @@ public final class InfoBackend implements Info.Backend {
 			out.add(c);
 		}
 
-		// 右锚点整体镜像
-		if (bar.anchor() == Info.Anchor.RIGHT) {
-			for (Cell c : out) {
-				c.left = inner - c.left - c.width;
-			}
-		}
+		// 右锚点的镜像不在这里做：条的实际宽度要等 contentWidth() 量完才知道，
+		// 而「相对内容宽度镜像」必须用那个值，提前镜像会用错基准。
 		return out;
 	}
 
@@ -460,8 +532,11 @@ public final class InfoBackend implements Info.Backend {
 			drawString = findAcceptingComponent(type, "text", int.class,
 					new Class<?>[] { null, Component.class, int.class, int.class, int.class, boolean.class });
 		}
-		flush = find(type, "flush", void.class);
-		nextStratum = find(type, "nextStratum", void.class);
+
+		// 裁剪：1.20.1 ~ 26.2 都是 enableScissor(x1,y1,x2,y2) / disableScissor()
+		scissorOn = find(type, "enableScissor", void.class,
+				int.class, int.class, int.class, int.class);
+		scissorOff = find(type, "disableScissor", void.class);
 
 		Minecraft client = Minecraft.getInstance();
 		if (client != null && client.font != null) {
@@ -539,28 +614,6 @@ public final class InfoBackend implements Info.Backend {
 			}
 		}
 		return null;
-	}
-
-	private static void stratum(Object graphics) {
-		if (nextStratum == null) {
-			return;
-		}
-		try {
-			nextStratum.invoke(graphics);
-		} catch (Throwable ignored) {
-			// 分层失败就同层画，只是可能被界面内容盖住
-		}
-	}
-
-	private static void batch(Object graphics) {
-		if (flush == null) {
-			return;
-		}
-		try {
-			flush.invoke(graphics);
-		} catch (Throwable ignored) {
-			// 提交失败不影响后续帧
-		}
 	}
 
 	private static int withAlpha(int argb, float factor) {
