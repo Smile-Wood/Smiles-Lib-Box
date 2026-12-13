@@ -54,7 +54,7 @@ Across namespace generations (1.20.1–1.21.11 intermediary vs. 26.2 official na
 | `ui.ConfigSpec` / `ConfigScreen` | Config pages as pure data, rendered with vanilla widgets by the library |
 | `ui.ConfigLayout` / `ConfigValues` | JSON route to the same `ConfigSpec` |
 | `ui.UiHost#tooltip` / `#tooltipLines` | Vanilla tooltips, optionally coloured per line |
-| `notify.Notifications` | Notification stack: `show` / `showComponent` / `showTranslated` / `clear` |
+| `notify.Notifications` | Notification stack: `show` / `showComponent` / `showTranslated` / `clear`, optional left accent colour |
 | `hud.Info` | In-game HUD bar: `create` / `show` / `showText` / `change` / `feed` / `delete` |
 
 ## In-game HUD bar (`hud.Info`)
@@ -149,6 +149,13 @@ UiText.json("{\"text\":\"Click\",\"clickEvent\":{...}}")   // full component JSO
 Conversion happens exactly once on the client (`VersionedScreen.toComponent`): literals via `Component.literal`, keys via `Component.translatable`, JSON via the version-specific deserializer, and **an existing component is returned as-is**. That is what makes `clickEvent` / `hoverEvent` / gradients available on buttons, tabs, labels, tooltips, notifications and the HUD bar.
 
 Direct `Component` shortcuts exist too: `Notifications.showComponent(...)` and `Info.showComponent(...)`.
+
+Notifications reserve a slim column on their left edge (the same width the HUD `Info` bar uses for its accent). Pass a colour and it is drawn as a stripe to tell messages and warnings apart; omit it and the column is simply background — **the text starts at the same x either way**, so a mixed stack never looks ragged:
+
+```java
+Notifications.show(UiText.translate("mymod.saved"), 4000);                   // plain
+Notifications.show(UiText.translate("mymod.failed"), 4000, 0xFFFF5555);      // red stripe
+```
 
 Conditional tooltip — declare it on any value-bearing row, including cycle rows:
 

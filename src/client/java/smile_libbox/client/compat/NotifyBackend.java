@@ -66,6 +66,20 @@ public final class NotifyBackend implements Notifications.Backend {
 	 */
 	private static final int BG_COLOR = 0xE0000000;
 	private static final int TEXT_COLOR = 0xFFFFFFFF;
+	/**
+	 * 左侧强调色带的槽宽 —— <b>与 {@code InfoBackend.ACCENT_W} 同宽</b>。
+	 *
+	 * <p>通知栈和信息条都贴在屏幕左下角，一个在上一排、一个贴底，两条的左沿
+	 * 必须落在同一条竖线上，否则看起来像两块没对齐的补丁。信息条的结构是
+	 * {@code [色带 2][内边距 2][文字]}、底框从 0 开始；通知原来是
+	 * {@code [内边距 2][文字]}、底框从 2 开始 —— 文字碰巧都在 4，底框却差 2。</p>
+	 *
+	 * <p>所以这里补一个同样宽的空槽再画底框：底框左沿 {@code 4 - 2 - 2 = 0}，
+	 * 文字仍在 4，两条彻底对齐。设了强调色就往这个槽里画那 2px 的色带；
+	 * 没设就什么都不画，槽里露出底框本身 —— <b>「没有颜色时左侧也填充背景」</b>
+	 * 就是这么实现的，靠的是底框已经把槽盖住，而不是额外补一笔同色矩形。</p>
+	 */
+	private static final int ACCENT_W = 2;
 
 	private static final long DWELL_MS = 4000L;
 	private static final long ENTER_MS = 220L;
@@ -91,6 +105,7 @@ public final class NotifyBackend implements Notifications.Backend {
 	private static Method nextStratum;
 	private static boolean reflectionResolved;
 	private static boolean renderFailedLogged;
+	private static boolean drawLogged;
 	private static boolean stratumFailedLogged;
 
 	private NotifyBackend() {
@@ -103,6 +118,11 @@ public final class NotifyBackend implements Notifications.Backend {
 
 	@Override
 	public void show(UiText text, int durationMs) {
+		show(text, durationMs, 0);
+	}
+
+	@Override
+	public void show(UiText text, int durationMs, int accentColor) {
 		if (text == null || text.isEmpty()) {
 			return;
 		}
@@ -110,7 +130,10 @@ public final class NotifyBackend implements Notifications.Backend {
 		// 三种形态在入口处一次转成 Component：翻译键在此刻按当前语言解析，
 		// JSON 里的 clickEvent / hoverEvent 也在这里落地（悬停超链接、点击开页面）。
 		Component component = VersionedScreen.toComponent(text);
-		Entry entry = new Entry(component, now, durationMs <= 0 ? DWELL_MS : durationMs);
+		Entry entry = new Entry(component, now, durationMs <= 0 ? DWELL_MS : durationMs,
+				// 只看有没有给出不透明色：alpha 为 0 等于「没设」，
+				// 直接当 0 处理，免得画出一条看不见却仍占着槽的色带。
+				(accentColor >>> 24) == 0 ? 0 : accentColor);
 		ENTRIES.add(0, entry);
 		dropOverflow(now);
 	}
@@ -155,6 +178,11 @@ public final class NotifyBackend implements Notifications.Backend {
 		if (fill == null || drawString == null) {
 			return;
 		}
+		if (!drawLogged) {
+			drawLogged = true;
+			LOGGER.info("[Smile's Lib Box] 通知渲染已启用（graphics={}）",
+					graphics.getClass().getName());
+		}
 		Object font = Minecraft.getInstance().font;
 		if (font == null) {
 			return;
@@ -192,9 +220,24 @@ public final class NotifyBackend implements Notifications.Backend {
 			// 上浮判定用的是 ScreenRectangle.encompasses，必须让底框真的把文字框住，
 			// 而文字矩形的边界由字形墨迹算出，未必正好等于 top + LINE_HEIGHT。
 			for (Layout layout : layouts) {
-				fill.invoke(graphics, layout.x - BG_PAD, layout.top - BG_PAD,
-						layout.x + layout.width + BG_PAD, layout.top + LINE_HEIGHT + BG_PAD,
-						withAlpha(BG_COLOR, layout.alpha));
+				// 底框向左多吃 {@link #ACCENT_W}：那一段就是和信息条对齐的色带槽。
+				int left = layout.x - BG_PAD - ACCENT_W;
+				int right = layout.x + layout.width + BG_PAD;
+				int top = layout.top - BG_PAD;
+				int bottom = layout.top + LINE_HEIGHT + BG_PAD;
+				if (layout.accent != 0) {
+					// 设了强调色：槽里画色带，底框从槽右沿开始 —— 两块不重叠，
+					// 底框仍然紧挨文字提交，1.21.8+ 的上浮判定照旧成立。
+					fill.invoke(graphics, left, top, left + ACCENT_W, bottom,
+							withAlpha(layout.accent, layout.alpha));
+					fill.invoke(graphics, left + ACCENT_W, top, right, bottom,
+							withAlpha(BG_COLOR, layout.alpha));
+				} else {
+					// 没设颜色：底框连槽一起铺满。左沿和信息条一样落在 0，
+					// 文字左边距自然也就一致 —— 不需要再补一笔同色矩形。
+					fill.invoke(graphics, left, top, right, bottom,
+							withAlpha(BG_COLOR, layout.alpha));
+				}
 				drawString.invoke(graphics, font, layout.text, layout.x, layout.top,
 						withAlpha(TEXT_COLOR, layout.alpha), false);
 				batch(graphics);
@@ -220,7 +263,7 @@ public final class NotifyBackend implements Notifications.Backend {
 		float y = screenHeight - BOTTOM_MARGIN - LINE_HEIGHT - entry.slot * ROW_PITCH;
 		int width = (int) fontWidth.invoke(Minecraft.getInstance().font, entry.text);
 		int x = MARGIN - Math.round(exit * (width + MARGIN * 2 + 24));
-		return new Layout(entry.text, x, Math.round(y), width, alpha);
+		return new Layout(entry.text, x, Math.round(y), width, alpha, entry.accent);
 	}
 
 	/**
@@ -302,7 +345,8 @@ public final class NotifyBackend implements Notifications.Backend {
 		// 必须精确匹配 fill(int,int,int,int,int)：GuiGraphics 还有个
 		// fill(RenderType,int,int,int,int) 同为 5 参数，模糊匹配会命中它，
 		// 用 5 个 int 调用时抛 IllegalArgumentException 被吞掉，背景就画不出来。
-		fill = find(type, "fill", void.class, int.class, int.class, int.class, int.class, int.class);
+		fill = findMethod(type, "fill", "fill", void.class,
+				int.class, int.class, int.class, int.class, int.class);
 		// drawString(Font, Component, int, int, int, boolean)：第二参在 1.20.1 是
 		// Component，其它版本可能是 FormattedText，用「接受 Component 的超类型」匹配。
 		// 26.2 把 drawString 改名成 text（GuiGraphicsExtractor），所以两个名字都试。
@@ -312,13 +356,98 @@ public final class NotifyBackend implements Notifications.Backend {
 			drawString = findAcceptingComponent(type, "text", int.class,
 					new Class<?>[] { null, Component.class, int.class, int.class, int.class, boolean.class });
 		}
-		flush = find(type, "flush", void.class);
-		nextStratum = find(type, "nextStratum", void.class);
+		flush = findMethod(type, "flush", "flush", void.class);
+		nextStratum = findMethod(type, "nextStratum", "nextStratum", void.class);
 		Class<?> font = Minecraft.getInstance().font.getClass();
 		// width(FormattedText)I / width(Component)I 都接受 Component，不能用
 		// Component.isAssignableFrom(实际) 判断——那是反方向，会匹配失败让整条通知消失。
 		fontWidth = findAcceptingComponent(font, "width", int.class,
 				new Class<?>[] { Component.class });
+	}
+
+	/**
+	 * 按可读名找方法，找不到就退回「运行时名字」再找一次。
+	 *
+	 * <p>这是个容易被忽略的坑：代码里的 {@code client.screen} 这类<b>类型引用</b>
+	 * 会被 Loom 在编译期 remap 成 intermediary，但<b>字符串常量不会</b>。
+	 * 所以 {@code find(type, "fill", ...)} 在开发环境（yarn 名）能找到，
+	 * 到了玩家装的正式包里方法叫 {@code method_25294}，同一个调用就永远返回 null
+	 * —— 表现为「开发者这儿好好的，发布版什么都不显示」，而且异常是被吞掉的。</p>
+	 *
+	 * <p>这里用 Fabric 的 {@link net.fabricmc.loader.api.MappingResolver} 把可读名
+	 * 翻成当前运行期的真名再找一次。映射器拿不到（极早期或非 Fabric 环境）就只试原名。</p>
+	 */
+	private static Method findMethod(Class<?> type, String readable, String official,
+			Class<?> returnType, Class<?>... params) {
+		Method direct = find(type, readable, returnType, params);
+		if (direct != null) {
+			return direct;
+		}
+		String mapped = mapMethodName(type, readable, params);
+		if (mapped != null && !mapped.equals(readable)) {
+			return find(type, mapped, returnType, params);
+		}
+		return null;
+	}
+
+	/**
+	 * 把可读方法名翻成当前运行期的名字；查不到就返回 {@code null}。
+	 *
+	 * <p>描述符必须按参数表真实拼出来 —— 映射器是按「类 + 名 + 描述符」三元组查表的，
+	 * 描述符对不上会返回原名，等于白查。</p>
+	 */
+	private static String mapMethodName(Class<?> owner, String readable, Class<?>[] params) {
+		try {
+			net.fabricmc.loader.api.MappingResolver resolver =
+					net.fabricmc.loader.api.FabricLoader.getInstance().getMappingResolver();
+			String runtime = resolver.getCurrentRuntimeNamespace();
+			if (runtime == null || runtime.isEmpty() || "named".equals(runtime)) {
+				// 已经是可读名（开发环境），原样返回即可，不必再查
+				return readable;
+			}
+			String ownerName = resolver.unmapClassName(runtime, owner.getName());
+			StringBuilder desc = new StringBuilder("(");
+			for (Class<?> param : params) {
+				desc.append(descriptorOf(param));
+			}
+			desc.append(")V");
+			return resolver.mapMethodName(runtime, ownerName, readable, desc.toString());
+		} catch (Throwable ignored) {
+			return null;
+		}
+	}
+
+	/** 参数类型的 JVM 描述符；{@code null}（通配位）按 Object 处理，只用于查表。 */
+	private static String descriptorOf(Class<?> type) {
+		Class<?> actual = type == null ? Object.class : type;
+		if (actual.isPrimitive()) {
+			if (actual == int.class) {
+				return "I";
+			}
+			if (actual == boolean.class) {
+				return "Z";
+			}
+			if (actual == float.class) {
+				return "F";
+			}
+			if (actual == double.class) {
+				return "D";
+			}
+			if (actual == long.class) {
+				return "J";
+			}
+			if (actual == short.class) {
+				return "S";
+			}
+			if (actual == byte.class) {
+				return "B";
+			}
+			if (actual == char.class) {
+				return "C";
+			}
+			return "V";
+		}
+		return "L" + actual.getName().replace('.', '/') + ";";
 	}
 
 	/** 找 public 方法，参数类型必须逐个精确相等。null 表示该位任意。 */
@@ -402,13 +531,16 @@ public final class NotifyBackend implements Notifications.Backend {
 		final int top;
 		final int width;
 		final float alpha;
+		/** 左侧色带颜色；0 表示没设颜色 —— 槽里不画色带，露出底框。 */
+		final int accent;
 
-		Layout(Component text, int x, int top, int width, float alpha) {
+		Layout(Component text, int x, int top, int width, float alpha, int accent) {
 			this.text = text;
 			this.x = x;
 			this.top = top;
 			this.width = width;
 			this.alpha = alpha;
+			this.accent = accent;
 		}
 	}
 
@@ -417,14 +549,17 @@ public final class NotifyBackend implements Notifications.Backend {
 		final Component text;
 		final long bornAt;
 		final long expiresAt;
+		/** 左侧强调色；0 = 没设，左边那格用底框填满（左边距与信息条一致）。 */
+		final int accent;
 		long exitAt;
 		float slot;
 		float slotTarget;
 
-		Entry(Component text, long now, long duration) {
+		Entry(Component text, long now, long duration, int accent) {
 			this.text = text;
 			this.bornAt = now;
 			this.expiresAt = now + duration;
+			this.accent = accent;
 		}
 	}
 }

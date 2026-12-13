@@ -255,8 +255,17 @@ public interface UiHost {
 
 	void clearButtons();
 
-	/** 关闭当前界面，回到构造时给定的父界面。 */
-	void close();
+	/**
+	 * 关闭当前界面，回到构造时给定的父界面。
+	 *
+	 * <p>刻意不叫 {@code close}：宿主实现（VersionedScreen）同时是原版
+	 * {@code Screen} 的子类，若这里也叫 close，Mojang 映射编译出的
+	 * {@code UiHost.close} 会与 {@code Screen.close}（intermediary
+	 * {@code method_25419}）在 tiny-remapper 的 yarn 目标名下撞成同一个
+	 * {@code close()V}，被判为不可修复冲突，导致 dev 运行时 remap 整个失败。
+	 * 换名后两者互不干扰。</p>
+	 */
+	void closeScreen();
 
 	/** 打开另一个由 {@link Ui#screen(UiScreen)} 创建出来的界面句柄。 */
 	void open(Object screenHandle);

@@ -45,6 +45,20 @@ public final class ConfigScreen implements UiScreen {
 	private static final int WIDGET_H = 20;
 	/** 行高的名义值：只用来算「这一屏能放几行」，真正用的是 {@link #rowHeight}。 */
 	private static final int ROW_H = 22;
+	/**
+	 * 行间距：控件高度之外，每行额外占的纵向空间（1 个 GUI 逻辑像素）。
+	 *
+	 * <p>原来是 20px 控件紧挨着排，最上面一行的输入框上沿正好压在列表裁剪框上，
+	 * 被切掉一条边。每行留出这 1px 之后，控件在行里居中时上方就有了一个像素的余量。</p>
+	 */
+	private static final int ROW_SPACING = 1;
+	/**
+	 * 列表头尾冗余：裁剪框（含底板）上下各外扩 1 个 GUI 逻辑像素。
+	 *
+	 * <p>行是像素级滚动的，第一行的输入框上沿最容易贴到裁剪框；外扩 1px 之后，
+	 * 即使缓动停在整数边界也不会削掉控件的边。</p>
+	 */
+	private static final int LIST_EDGE_PAD = 1;
 	private static final int TEXT_LINE_H = 11;
 
 	/**
@@ -391,7 +405,8 @@ public final class ConfigScreen implements UiScreen {
 	 * 行高 = 可视区高度 ÷ 完整可见行数。
 	 *
 	 * <p>行数按 {@code ceil(view / ROW_H)} 取（比旧的 floor 多出一行），但上限是
-	 * {@code floor(view / WIDGET_H)}，保证每行至少放得下 20px 的原版控件。
+	 * {@code floor(view / (WIDGET_H + ROW_SPACING))}，保证每行至少放得下 20px 的
+	 * 原版控件再加 1px 间距 —— 这 1px 让输入框在行里居中时上沿不贴裁剪框。
 	 * 例如 427×240 / 缩放 3：view=148 → 7 行 × 21px，正好铺满，不再有半截行。</p>
 	 */
 	private void computeGrid() {
@@ -401,10 +416,12 @@ public final class ConfigScreen implements UiScreen {
 			this.rowHeight = Math.max(WIDGET_H, view);
 			return;
 		}
-		int byWidget = view / WIDGET_H;
+		// 每行至少是「控件高 + 间距」，这样控件在行里居中时上方才有那 1px 余量
+		int minRow = WIDGET_H + ROW_SPACING;
+		int byWidget = view / minRow;
 		int byNominal = (view + ROW_H - 1) / ROW_H;
 		this.visibleRows = Math.max(1, Math.min(byWidget, byNominal));
-		this.rowHeight = Math.max(WIDGET_H, view / this.visibleRows);
+		this.rowHeight = Math.max(minRow, view / this.visibleRows);
 	}
 
 	/** 页签：统一宽度，当前页置灰（masa 系就是靠这个表达「已经在这一页」）。 */
@@ -676,7 +693,7 @@ public final class ConfigScreen implements UiScreen {
 			this.spec.doneAction.run();
 			return;
 		}
-		this.host.close();
+		this.host.closeScreen();
 	}
 
 	/**
@@ -1239,13 +1256,18 @@ public final class ConfigScreen implements UiScreen {
 		this.easeScroll();
 		this.layoutRows();
 
+		// 列表裁剪框头尾各外扩 1px：行是像素级滚动的，最上面一行的输入框上沿最容易
+		// 贴到 listTop 被削掉；外扩之后即使停在整数边界也不会切到控件的边。
+		int clipTop = this.listTop - LIST_EDGE_PAD;
+		int clipBottom = this.listBottom + LIST_EDGE_PAD;
+
 		// 告诉宿主列表可视区：行内控件要裁在这个矩形里，落在它外面的点击也不该被行吃掉
-		h.setListBounds(LIST_X, this.listTop, h.width() - LIST_RIGHT_INSET, this.listBottom);
+		h.setListBounds(LIST_X, clipTop, h.width() - LIST_RIGHT_INSET, clipBottom);
 		// 列表底板：一行泥土背景，让滚动中的行像是从一块面板里滑进滑出。
 		// 没有它的话，半截行直接贴在菜单背景上，左侧文字和右侧控件都显得浮着
-		h.panel(LIST_X, this.listTop, h.width() - LIST_RIGHT_INSET, this.listBottom);
+		h.panel(LIST_X, clipTop, h.width() - LIST_RIGHT_INSET, clipBottom);
 
-		c.scissor(LIST_X, this.listTop, h.width() - LIST_RIGHT_INSET, this.listBottom);
+		c.scissor(LIST_X, clipTop, h.width() - LIST_RIGHT_INSET, clipBottom);
 		for (Slot slot : this.slots) {
 			if (!slot.visible) {
 				continue;

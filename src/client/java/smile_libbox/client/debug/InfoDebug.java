@@ -26,10 +26,11 @@ import smile_libbox.api.hud.Info;
 /**
  * {@code /showtestinfo} —— 信息条的独占调试指令。
  *
- * <p><b>只在开发/调试环境注册</b>：正式安装时既没有这个指令，也不会留下任何
- * 全局状态。判断依据是 {@code -Dsmile_libbox.debug=true} 或开发环境的
- * {@code libbox-target.txt} 缺失（Stonecutter 只在构建期写入）。
- * 这样玩家不会误触，也不会有「不知道从哪冒出来一条黑条」的困惑。</p>
+ * <p><b>只在调试模式下注册</b>，判据在 {@link DebugMode}：JVM 启动参数里有没有
+ * JDWP（也就是 IDE 是点的 <b>Debug</b> 还是 <b>Run</b>）。普通启动、正式安装的
+ * jar 里这条指令都不存在，玩家既不会误触，也不会有人问「这条黑条是从哪冒出来的」。</p>
+ *
+ * <p>需要强制开关时用 {@code -Dsmile_libbox.debug=true/false}，优先于调试器判定。</p>
  *
  * <h2>子命令</h2>
  * <ul>
@@ -70,14 +71,13 @@ public final class InfoDebug {
 	}
 
 	/**
-	 * 调试开关。
+	 * 调试开关：由 {@link DebugMode} 统一判定 —— <b>挂了调试器才算调试</b>。
 	 *
-	 * <p><b>默认开启</b>：这条指令就是给人手动验收信息条用的，装上就能敲比查文档改
-	 * JVM 参数实用得多；它不注册任何 tick 回调、不创建任何条，不动用就不会有任何
-	 * 影响。发布环境要彻底关掉就加 {@code -Dsmile_libbox.debug=false}。</p>
+	 * <p>不看 {@code isDevelopmentEnvironment()}：那个判定把 IDE 的 Run 和 Debug
+	 * 一视同仁，普通启动也会注册指令。判据改成 JVM 启动参数里有没有 JDWP，
+	 * 详见 {@link DebugMode}。</p>
 	 */
-	private static final boolean DEBUG = !"false".equalsIgnoreCase(
-			System.getProperty("smile_libbox.debug", "true"));
+	private static final boolean DEBUG = DebugMode.active();
 
 	private static Info bar;
 	private static Info rightBar;
@@ -88,6 +88,12 @@ public final class InfoDebug {
 
 	public static void register() {
 		if (!DEBUG) {
+			// 从源码目录启动、但没挂调试器（IDE 的 Run、gradlew runClient）：
+			// 只提示一句怎么开，不注册指令 —— 这正是「普通启动」该有的样子。
+			if (DebugMode.development()) {
+				SmileSLibBox.LOGGER.info(
+						"[Smile's Lib Box] 未检测到调试器，/showtestinfo 未注册（用 Debug 启动或加 -Dsmile_libbox.debug=true）");
+			}
 			return;
 		}
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, registry) -> {

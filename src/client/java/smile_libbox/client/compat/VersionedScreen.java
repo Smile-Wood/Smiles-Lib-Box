@@ -516,7 +516,7 @@ public final class VersionedScreen extends Screen implements UiHost {
 	}
 
 	@Override
-	public void close() {
+	public void closeScreen() {
 		this.onClose();
 	}
 

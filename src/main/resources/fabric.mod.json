@@ -3,7 +3,7 @@
 	"id": "smile_libbox",
 	"version": "${version}",
 	"name": "Smile's Lib Box",
-	"description": "Cross-version prerequisite library: one fixed API over the Minecraft capabilities that change between versions, with the adapter layer and mixins compiled per game version. A dependent mod stays a single jar and asks the library what the game supports instead of branching on version numbers.",
+	"description": "A UI utility library for Fabric mods: pure-Java config screens, a notification stack and an in-game HUD bar behind stable facades, so dependent mods can draw without touching Minecraft internals.",
 	"authors": [
 		"Smile Wood"
 	],

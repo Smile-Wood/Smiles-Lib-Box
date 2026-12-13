@@ -26,6 +26,13 @@ import smile_libbox.api.ui.UiText;
  *   <li>同时最多 5 条，第 6 条在第 6 行直接滑出；</li>
  *   <li>{@link #show} <b>不按文字去重</b>：快速连来的消息全部叠成一列。</li>
  * </ul>
+ *
+ * <h2>左侧强调色与左边距</h2>
+ *
+ * <p>条子最左边固定留一格竖条（和 {@code Info} 信息条同宽）。给了颜色
+ * （{@link #show(UiText, int, int)}）就画成色带，用来区分消息 / 警告；不给就
+ * 什么都不画，那一格由底色填满。<b>两种情况文字都从同一个横坐标起笔</b>，
+ * 连续推几条也不会参差。</p>
  */
 public final class Notifications {
 	private static Backend backend;
@@ -46,13 +53,37 @@ public final class Notifications {
 	/** 推一条通知。{@code durationMs <= 0} 时用库的默认值（4000ms）。 */
 	public static void show(UiText text, int durationMs) {
 		if (backend != null && text != null && !text.isEmpty()) {
-			backend.show(text, durationMs);
+			backend.show(text, durationMs, 0);
+		}
+	}
+
+	/**
+	 * 带左侧强调色的通知：{@code accentColor} 画在条子最左边那格竖条上。
+	 *
+	 * <p>不传颜色（{@link #show} 的两个重载）时那一格留空、由底色填满 ——
+	 * <b>两种情况的文字左边距完全一致</b>，所以「这条是消息、那条是警告」
+	 * 可以只靠颜色区分，不会因为有没有颜色而让左边参差。</p>
+	 *
+	 * <p>颜色是 ARGB；alpha 为 0（例如只是 {@code 0x55FF55} 少写了不透明前缀）
+	 * 会被当成「没设颜色」处理，不会画出一条看不见却仍占位的色带。</p>
+	 *
+	 * @param accentColor 形如 {@code 0xFF55FF55}；传 {@code 0} 等于
+	 *                    {@link #show(UiText, int)}
+	 */
+	public static void show(UiText text, int durationMs, int accentColor) {
+		if (backend != null && text != null && !text.isEmpty()) {
+			backend.show(text, durationMs, accentColor);
 		}
 	}
 
 	/** 纯文本版，等价于 {@code show(UiText.literal(text), durationMs)}。 */
 	public static void show(String text, int durationMs) {
 		show(UiText.literal(text), durationMs);
+	}
+
+	/** 纯文本 + 强调色版。 */
+	public static void show(String text, int durationMs, int accentColor) {
+		show(UiText.literal(text), durationMs, accentColor);
 	}
 
 	/**
@@ -95,6 +126,19 @@ public final class Notifications {
 	 */
 	public interface Backend {
 		void show(UiText text, int durationMs);
+
+		/**
+		 * 带左侧强调色的通知。
+		 *
+		 * <p>默认实现忽略颜色、退化到 {@link #show(UiText, int)} —— 这样别的模组
+		 * 自己写的 Backend 实现不必跟着改；库自带的 {@code NotifyBackend} 覆写它，
+		 * 才会真的画出那条竖条。</p>
+		 *
+		 * @param accentColor 左侧竖条颜色（ARGB）；{@code 0} = 没设，那一格由底色填满
+		 */
+		default void show(UiText text, int durationMs, int accentColor) {
+			show(text, durationMs);
+		}
 
 		void clear();
 

@@ -54,7 +54,7 @@
 | `ui.ConfigSpec` / `ConfigScreen` | 配置页以纯数据描述，由库用原版 widget 渲染 |
 | `ui.ConfigLayout` / `ConfigValues` | JSON 路线，得到同一个 `ConfigSpec` |
 | `ui.UiHost#tooltip` / `#tooltipLines` | 原版 tooltip，可逐行上色 |
-| `notify.Notifications` | 弹出消息栈：`show` / `showComponent` / `showTranslated` / `clear` |
+| `notify.Notifications` | 弹出消息栈：`show` / `showComponent` / `showTranslated` / `clear`，可选左侧强调色 |
 | `hud.Info` | 游戏内 HUD 信息条：`create` / `show` / `showText` / `change` / `feed` / `delete` |
 
 ## 游戏内 HUD 信息条（`hud.Info`）
@@ -147,6 +147,13 @@ UiText.json("{\"text\":\"点我\",\"clickEvent\":{...}}")     // 完整文本组
 到客户端只转换一次（`VersionedScreen.toComponent`）：字面量走 `Component.literal`、翻译键走 `Component.translatable`、JSON 走版本对应的反序列化、**现成组件直接原样返回**。于是点击事件、悬停事件、渐变颜色这些只有文本组件才有的能力，在按钮、页签、标签、tooltip、通知、HUD 信息条上都能用。
 
 各入口也都有直通 `Component` 的快捷方法：`Notifications.showComponent(...)`、`Info.showComponent(...)`。
+
+通知条最左边留着一格窄槽，宽度和 HUD 信息条的色带一致。给了颜色就画成竖条，用来区分消息与警告；不给就只是底色 —— **两种情况的文字左边距完全相同**，一叠里混着有色带和没色带的也不会参差：
+
+```java
+Notifications.show(UiText.translate("mymod.saved"), 4000);                 // 无颜色
+Notifications.show(UiText.translate("mymod.failed"), 4000, 0xFFFF5555);    // 红色竖条
+```
 
 条件 tooltip —— 任何带值的行都能声明，循环按钮也可以：
 

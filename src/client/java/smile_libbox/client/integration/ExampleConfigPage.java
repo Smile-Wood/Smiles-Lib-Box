@@ -7,6 +7,7 @@ import smile_libbox.api.ui.UiText;
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * <b>示例配置（不是库的功能配置）</b>：只在开发 / 测试环境由 Mod Menu 打开，
@@ -120,9 +121,15 @@ public final class ExampleConfigPage {
 
 	/** 底部按钮 / 动作行共用：推出一条测试消息，走库自带的通用通知栈。 */
 	private static void testMessage() {
-		// 通知同样收文本组件：这里用翻译键，实际项目也可以给带 clickEvent 的 JSON
-		Notifications.show(UiText.translate("smile_libbox.example.test.message"), 4000);
+		// 通知同样收文本组件：这里用翻译键，实际项目也可以给带 clickEvent 的 JSON。
+		// 每按一次换一种左侧色带：有色带 / 无色带两种形态交替出现，
+		// 用来确认它们的文字左边距始终在同一条竖线上。
+		int accent = (SEQ.incrementAndGet() & 1) == 0 ? 0 : 0xFF4DA3FF;
+		Notifications.show(UiText.translate("smile_libbox.example.test.message"), 4000, accent);
 	}
+
+	/** 测试按钮按了几次，用来在「有色带 / 无色带」之间交替。 */
+	private static final AtomicInteger SEQ = new AtomicInteger();
 
 	/**
 	 * 示例中的翻译入口。
