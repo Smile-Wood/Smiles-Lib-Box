@@ -48,6 +48,7 @@
 | `Compat` | 能力布尔；按描述符形状定位并调用方法 |
 | `Conditional` | 表达式、延迟加载、`when` / `run` / `choose` / `instantiate` |
 | `ModPresence` | 模组是否加载、类是否存在（不初始化） |
+| `DebugMode` | 游戏是否以调试模式启动：`active()`、`development()` |
 | `VersionedMixinPlugin` / `SoftTargetMixinPlugin` | Mixin 门控基类：版本表达式 + mod id + 标记类，无 refmap |
 | `ui.Ui` | 纯 Java 游戏门面；`whenReady` / `onTick` / `onStarted` / `onJoin` / `serverAddress` / `sendCommand` / `hasCommand` / `openLink` / `onlinePlayers` |
 | `ui.UiScreen` / `UiHost` / `UiCanvas` / `KeyRef` | 纯 Java 的界面 / 宿主 / 绘图 / 键位契约 |
@@ -96,8 +97,9 @@ bar.feed(() -> List.of("存活 3 天", Info.R, stack(GOLD_INGOT), "在线 12 人
 
 ## 调试指令
 
-`/showtestinfo` —— 信息条的目视验收入口。默认可用（只注册一条指令：不挂 tick、
-不建任何条，不调就没有任何影响）；加 `-Dsmile_libbox.debug=false` 可彻底关闭。
+`/showtestinfo` —— 信息条的目视验收入口。仅当游戏以调试模式启动时注册（IDE 的
+**Debug** / 挂 JDWP，与 `DebugMode.active()` 同一判据）；普通启动没有这条指令。
+可用 `-Dsmile_libbox.debug=true/false` 强制开关。
 
 | 子命令 | 展示内容 |
 | --- | --- |

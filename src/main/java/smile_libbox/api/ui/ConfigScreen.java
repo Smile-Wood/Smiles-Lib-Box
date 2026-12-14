@@ -1263,8 +1263,9 @@ public final class ConfigScreen implements UiScreen {
 
 		// 告诉宿主列表可视区：行内控件要裁在这个矩形里，落在它外面的点击也不该被行吃掉
 		h.setListBounds(LIST_X, clipTop, h.width() - LIST_RIGHT_INSET, clipBottom);
-		// 列表底板：一行泥土背景，让滚动中的行像是从一块面板里滑进滑出。
-		// 没有它的话，半截行直接贴在菜单背景上，左侧文字和右侧控件都显得浮着
+		// 列表底板：宿主可以在这里铺自己的底色，库自带的宿主不画 ——
+		// 整屏背景（世界里是压暗的世界、菜单里是泥土）已经铺满全屏，
+		// 列表区再补一块只会和四周对不上，看着像一块突兀的补丁。
 		h.panel(LIST_X, clipTop, h.width() - LIST_RIGHT_INSET, clipBottom);
 
 		c.scissor(LIST_X, clipTop, h.width() - LIST_RIGHT_INSET, clipBottom);

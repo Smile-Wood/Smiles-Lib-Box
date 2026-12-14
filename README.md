@@ -48,6 +48,7 @@ Across namespace generations (1.20.1–1.21.11 intermediary vs. 26.2 official na
 | `Compat` | Capability booleans; locate and invoke methods by descriptor shape |
 | `Conditional` | Expressions, lazy loading, `when` / `run` / `choose` / `instantiate` |
 | `ModPresence` | Whether a mod is loaded / a class exists (without initialising it) |
+| `DebugMode` | Whether the game was launched under a debugger: `active()`, `development()` |
 | `VersionedMixinPlugin` / `SoftTargetMixinPlugin` | Mixin gating bases: version expression + mod id + marker classes, no refmap |
 | `ui.Ui` | Pure-Java game facade; `whenReady` / `onTick` / `onStarted` / `onJoin` / `serverAddress` / `sendCommand` / `hasCommand` / `openLink` / `onlinePlayers` |
 | `ui.UiScreen` / `UiHost` / `UiCanvas` / `KeyRef` | Pure-Java screen / host / drawing / key contracts |
@@ -98,8 +99,10 @@ Only in-game: the bar is bound to the HUD and hides whenever a screen is open.
 
 ## Debug command
 
-`/showtestinfo` — visual acceptance for the HUD bar. Enabled by default (it only registers
-a command: no ticks, no bars until invoked); pass `-Dsmile_libbox.debug=false` to disable.
+`/showtestinfo` — visual acceptance for the HUD bar. Registered only when the game is
+launched under a debugger (IDE **Debug** / JDWP attached — the same check as
+`DebugMode.active()`); a normal launch has no such command. Force it on or off with
+`-Dsmile_libbox.debug=true/false`.
 
 | Subcommand | What it shows |
 | --- | --- |

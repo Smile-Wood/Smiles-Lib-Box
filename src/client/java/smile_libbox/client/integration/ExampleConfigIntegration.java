@@ -2,8 +2,8 @@ package smile_libbox.client.integration;
 
 import com.terraformersmc.modmenu.api.ConfigScreenFactory;
 import com.terraformersmc.modmenu.api.ModMenuApi;
+import smile_libbox.api.DebugMode;
 import smile_libbox.api.ui.Ui;
-import smile_libbox.client.debug.DebugMode;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;

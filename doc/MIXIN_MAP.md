@@ -72,29 +72,41 @@ refmap 是「运行时才把 `"render"` 翻译成 `method_1753`」的方案。
 
 ## 五、八版合一的真实障碍
 
-对比 1.20.1 ~ 1.21.11 的全部 intermediary 符号（157/154/155/155/163 个），差异只有 6 个：
+对比 1.20.1 ~ 1.21.11 的全部 intermediary 符号（153/153/153/154/154/154/154/162 个；26.2 未混淆，不计入），差异只有 11 个：
 
 | 符号 | 只在 | 用处 |
 |---|---|---|
-| `class_2960` | 1.20.1 | `VersionedScreen` |
-| `field_44669` | 1.20.1 | `VersionedScreen` |
-| `method_25293` | 1.20.1 | `VersionedScreen` |
-| `method_51422` | 1.20.1 | `VersionedScreen` |
+| `method_25442` | 1.20.1 | `VersionedScreen`（`Screen.hasShiftDown`） |
 | `class_9779` | ≥1.21.1 | `LibNotificationsMixin`（DeltaTracker） |
-| `method_57736` | ≥1.21.1 | `VersionedScreen` |
+| `class_11900` | 1.21.11 | `McCalls` / `UiBackend`（`KeyMapping$Category`） |
+| `class_11908` | 1.21.11 | `VersionedScreen`（`KeyEvent`） |
+| `class_11909` | 1.21.11 | `VersionedScreen`（`MouseButtonEvent`） |
+| `class_2960` | 1.21.11 | `McCalls`（`Identifier`） |
+| `field_62556` | 1.21.11 | `McCalls` / `UiBackend`（`KeyMapping$Category.MISC`） |
+| `method_60655` | 1.21.11 | `McCalls`（`Identifier.fromNamespaceAndPath`） |
+| `method_74239` | 1.21.11 | `VersionedScreen`（`InputWithModifiers.hasShiftDown`） |
+| `method_74245` | 1.21.11 | `VersionedScreen`（`MouseButtonEvent.button`） |
+| `method_74698` | 1.21.11 | `McCalls`（`KeyMapping$Category.register`） |
 
-具体核实过这六个符号：
+具体核实过这十一个符号：
 
 | 符号 | 实际用途 |
 |---|---|
-| `class_2960` | `ResourceLocation`，画背景平铺纹理用 |
-| `field_44669` | `Screen.BACKGROUND_LOCATION`（1.20.1 的泥土背景） |
-| `method_25293` | `blit(ResourceLocation,...)` 旧签名 |
-| `method_51422` | `setShaderColor`，旧版靠它压亮度到 0.25 |
+| `method_25442` | `Screen.hasShiftDown()`（静态）；1.20.4 起同一个方法换了 id，所以只在 1.20.1 露出 |
 | `class_9779` | `DeltaTracker`，1.21.1 起 HUD 渲染多这个参数 |
-| `method_57736` | 新版对应的绘制方法 |
+| `class_11900` | `KeyMapping$Category`：1.21.9 起键位注册的分类参数从字符串换成它 |
+| `class_11908` | `KeyEvent`，1.21.9 起的键盘事件对象 |
+| `class_11909` | `MouseButtonEvent`，1.21.9 起的鼠标事件对象 |
+| `class_2960` | 1.21.11 的 `Identifier`（≤1.21.8 叫 `ResourceLocation`，同一个号换了名） |
+| `field_62556` | `KeyMapping$Category.MISC` |
+| `method_60655` | `Identifier.fromNamespaceAndPath` |
+| `method_74239` | `InputWithModifiers.hasShiftDown`，1.21.9 起修饰键跟着事件对象走 |
+| `method_74245` | `MouseButtonEvent.button` |
+| `method_74698` | `KeyMapping$Category.register` |
 
-前四个是 `VersionedScreen#panel()` 里「旧版 32px 平铺 + 0.25 亮度」分支在用的，1.20.6 之后原版改用 `renderMenuBackground`，所以这些符号在新版消失了。**属于适配层内部的新旧实现差异，不是架构障碍。**
+差异集中在**输入事件 API**（1.21.9 / 1.21.11 换了事件对象）和 **HUD 注入点签名**（1.21.1 起多 `DeltaTracker`）两处，都是原版签名变化带来的，**属于适配层内部的新旧实现差异，不是架构障碍**。
+
+> 早先这里还列过 4 个「只在 1.20.1」的符号（`class_2960` / `field_44669` / `method_25293` / `method_51422`），它们来自 `VersionedScreen#panel()` 的「旧版 32px 平铺 + 0.25 亮度」分支。列表底板改成跟随整屏背景后（见 `UiHost#panel`）这条分支整体删掉，四个符号随之消失 —— 顺手少了 4 个版本差异点。
 
 ### 但公开签名有一条硬分界
 
@@ -138,7 +150,7 @@ mixin 处理器的签名必须和注入目标的方法签名匹配。同一个�
 - **1.21.11**（Java 21，DeltaTracker，但输入事件换了）
 - **26.2**（独立）
 
-也就是九个合到五个。收益是 jar 数量减半，代价是每个合并组都要重新验证——而且组内的 `panel()` 分支、输入事件分支仍然得靠条件编译，并不能真正「一份代码」。
+也就是九个合到五个。收益是 jar 数量减半，代价是每个合并组都要重新验证——而且组内的输入事件分支仍然得靠条件编译，并不能真正「一份代码」。
 
 ### Java 版本的实测澄清
 

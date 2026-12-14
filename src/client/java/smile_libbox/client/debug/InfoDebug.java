@@ -21,6 +21,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 import smile_libbox.SmileSLibBox;
+import smile_libbox.api.DebugMode;
 import smile_libbox.api.hud.Info;
 
 /**

@@ -101,11 +101,11 @@
 <script>
 const DATA = [
   { v: '1.20.1',  cls: 61, java: 17, group: 'G1', hud: 'method_1753', scr: 'method_47413', edit: 'renderWithTooltip', hudSig: 'GuiGraphics, float',
-    note: '最小基线。panel() 走「32px 平铺 + 0.25 亮度」分支，用到 class_2960 / field_44669 / method_25293 / method_51422 四个专属符号。HUD 注入处理器签名是 (GuiGraphics, float)。' },
+    note: '最小基线。HUD 注入处理器签名是 (GuiGraphics, float)。列表底板改为跟随整屏背景后，panel() 的「32px 平铺 + 0.25 亮度」分支整体删掉，原先 class_2960 / field_44669 / method_25293 / method_51422 四个专属符号随之消失。' },
   { v: '1.20.4',  cls: 61, java: 17, group: 'G1', hud: 'method_1753', scr: 'method_47413', edit: 'renderWithTooltip', hudSig: 'GuiGraphics, float',
     note: '与 1.20.1 符号集完全一致的子集关系，没有独有符号。可以和 1.20.1 合成一个 jar。' },
   { v: '1.20.6',  cls: 65, java: 21, group: 'G2', hud: 'method_1753', scr: 'method_47413', edit: 'renderWithTooltip', hudSig: 'GuiGraphics, float',
-    note: 'Java 基线跳到 21，但 HUD 注入处理器仍是 (GuiGraphics, float)。原版改用 renderMenuBackground，1.20.1 那四个平铺符号从这里消失。因 Java 版本不同，无法并入 G1。' },
+    note: 'Java 基线跳到 21，但 HUD 注入处理器仍是 (GuiGraphics, float)。因 Java 版本不同，无法并入 G1。' },
   { v: '1.21.1',  cls: 65, java: 21, group: 'G3', hud: 'method_1753', scr: 'method_47413', edit: 'renderWithTooltip', hudSig: 'GuiGraphics, DeltaTracker',
     note: 'HUD 渲染多出 DeltaTracker（class_9779），注入处理器签名变成 (GuiGraphics, DeltaTracker)。这是与 1.20.6 的硬分界，两者不能合并。' },
   { v: '1.21.4',  cls: 65, java: 21, group: 'G3', hud: 'method_1753', scr: 'method_47413', edit: 'renderWithTooltip', hudSig: 'GuiGraphics, DeltaTracker',

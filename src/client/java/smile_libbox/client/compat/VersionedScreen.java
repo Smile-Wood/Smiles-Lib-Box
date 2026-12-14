@@ -324,49 +324,21 @@ public final class VersionedScreen extends Screen implements UiHost {
 	}
 
 	/**
-	 * 列表底板：平铺原版的泥土 / 菜单背景纹理。
+	 * 列表底板：<b>什么都不画</b>。
 	 *
-	 * <p>直接复用原版的 {@code renderMenuBackground} —— 它在世界里用半透明版、在菜单用
-	 * 泥土版，与当前界面本来就一致，不必自己挑贴图（各版本的贴图名与 {@code blit}
-	 * 签名都不一样，自己画反而要开一堆版本分支）。缩放交给它自己算。</p>
+	 * <p>整屏背景本来就铺满全屏：世界里是原版的压暗世界（1.20.1 只有一层渐变，
+	 * 1.20.6+ 是模糊世界再叠一层 {@code inworld_menu_background}），菜单里是泥土。
+	 * 列表区若再补一块自己的底色，两者的贴图起点、平铺网格、亮度都不一样 ——
+	 * 在 1.20.1 的截图里就是「列表区比周围深一块」的突兀补丁。</p>
+	 *
+	 * <p>这里曾经铺过泥土（1.20.1 走 32px 平铺 + 0.25 亮度，1.20.6+ 走原版
+	 * {@code renderMenuBackground}）。两条路都走不通：前者贴图起点对不上整屏，
+	 * 后者会把整屏已经铺过的背景再叠一遍。别再改回来。</p>
 	 */
-	//? if >=26.2 {
-	/*@Override
-	public void panel(int x1, int y1, int x2, int y2) {
-		if (this.currentGraphics == null || x2 <= x1 || y2 <= y1) {
-			return;
-		}
-		this.currentGraphics.enableScissor(x1, y1, x2, y2);
-		this.extractMenuBackground(this.currentGraphics, x1, y1, x2 - x1, y2 - y1);
-		this.currentGraphics.disableScissor();
-	}
-	*///?} else {
-	//? if >=1.20.6 {
-	/*@Override
-	public void panel(int x1, int y1, int x2, int y2) {
-		if (this.currentGraphics == null && x2 <= x1) {
-			return;
-		}
-		this.currentGraphics.enableScissor(x1, y1, x2, y2);
-		this.renderMenuBackground(this.currentGraphics, x1, y1, x2 - x1, y2 - y1);
-		this.currentGraphics.disableScissor();
-	}
-	*///?} else {
 	@Override
 	public void panel(int x1, int y1, int x2, int y2) {
-		if (this.currentGraphics == null || x2 <= x1 || y2 <= y1) {
-			return;
-		}
-		// 1.20.1 / 1.20.4 只有整屏版的泥土背景：按 32px 平铺，比例与它内部一致（压到 0.25 亮度）
-		this.currentGraphics.enableScissor(x1, y1, x2, y2);
-		this.currentGraphics.setColor(0.25F, 0.25F, 0.25F, 1.0F);
-		this.currentGraphics.blit(Screen.BACKGROUND_LOCATION, x1, y1, x2 - x1, y2 - y1,
-				0.0F, 0.0F, x2 - x1, y2 - y1, 32, 32);
-		this.currentGraphics.setColor(1.0F, 1.0F, 1.0F, 1.0F);
-		this.currentGraphics.disableScissor();
+		// 见上面的说明：整屏背景已铺满，列表区不再另铺
 	}
-	//?}
-	//?}
 
 	@Override
 	public void buttonText(int id, UiText label) {
