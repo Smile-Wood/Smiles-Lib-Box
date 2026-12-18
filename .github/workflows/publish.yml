@@ -58,11 +58,13 @@ jobs:
         env:
           CHANNEL_INPUT: ${{ inputs.channel }}
         run: |
-          # 节点列表只认 settings.gradle，不再在这里抄一遍，避免两处漂移
-          line=$(grep -E "^[[:space:]]*versions[[:space:]]" settings.gradle | head -1)
-          nodes=$(echo "$line" | sed -E "s/.*versions[[:space:]]+//; s/['\",]//g")
+          # 节点列表只认 settings.gradle 里的权威清单 allMcVersions，不再在这里抄一遍。
+          # versions(...) 那一行现在是动态 registerVersions，单节点构建时并不含全部节点，
+          # 从它解析会既漏节点又因括号紧贴版本名而 grep 不到。
+          line=$(grep -E "^[[:space:]]*def allMcVersions[[:space:]]*=" settings.gradle | head -1)
+          nodes=$(echo "$line" | sed -E "s/.*=[[:space:]]*\[//; s/\].*//; s/['\",]//g")
           if [ -z "$nodes" ]; then
-            echo "::error::没能从 settings.gradle 里解析出游戏版本节点"
+            echo "::error::没能从 settings.gradle 的 allMcVersions 解析出游戏版本节点"
             exit 1
           fi
           # 1.20.1 1.20.4 … → ["1.20.1","1.20.4",…]，matrix 需要 JSON 数组
