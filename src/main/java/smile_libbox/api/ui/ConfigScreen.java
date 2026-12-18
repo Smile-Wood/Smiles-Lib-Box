@@ -1243,11 +1243,25 @@ public final class ConfigScreen implements UiScreen {
 		// 底部按钮的文字与禁用态每帧重取：「有批量任务在跑」时两个按钮立刻一起变灰
 		this.refreshBottom();
 
+		// 列表裁剪框头尾各外扩 1px：行是像素级滚动的，最上面一行的输入框上沿最容易
+		// 贴到 listTop 被削掉；外扩之后即使停在整数边界也不会切到控件的边。
+		int clipTop = this.listTop - LIST_EDGE_PAD;
+		int clipBottom = this.listBottom + LIST_EDGE_PAD;
+
+		ConfigSpec.Page page = this.page();
+		if (page != null) {
+			// 列表上下的泥土遮挡：横向铺满整屏、纵向一直顶到屏幕上下边缘。
+			// 之前只画列表宽度（LIST_X..滚动条）、上下也只到页签行 / 底栏行，四周仍露出世界背景。
+			// 滚动条只活在 clipTop..clipBottom 之内，这两块泥罩都在它外侧，铺满宽度也盖不到它。
+			// 泥罩必须先画：标题紧接着画在它上面，页签 / 底栏 widget 由宿主最后画，都不受影响。
+			h.panel(0, 0, h.width(), clipTop);
+			h.panel(0, clipBottom, h.width(), h.height());
+		}
+
 		// 数字输入模式不因失焦而结束：点别处只是让 EditBox 失焦，输入框仍在，
 		// 用户点回来可以继续改；只有回车 / 切换按钮 / Esc 会结束输入模式。
 		c.centered(this.spec.title, h.width() / 2, TITLE_Y, 0xFFFFFFFF);
 
-		ConfigSpec.Page page = this.page();
 		if (page == null) {
 			return;
 		}
@@ -1255,11 +1269,6 @@ public final class ConfigScreen implements UiScreen {
 		// 先缓动再排版：这一帧的行位置用的是缓动后的像素偏移
 		this.easeScroll();
 		this.layoutRows();
-
-		// 列表裁剪框头尾各外扩 1px：行是像素级滚动的，最上面一行的输入框上沿最容易
-		// 贴到 listTop 被削掉；外扩之后即使停在整数边界也不会切到控件的边。
-		int clipTop = this.listTop - LIST_EDGE_PAD;
-		int clipBottom = this.listBottom + LIST_EDGE_PAD;
 
 		// 告诉宿主列表可视区：行内控件要裁在这个矩形里，落在它外面的点击也不该被行吃掉
 		h.setListBounds(LIST_X, clipTop, h.width() - LIST_RIGHT_INSET, clipBottom);
@@ -1274,17 +1283,6 @@ public final class ConfigScreen implements UiScreen {
 		c.endScissor();
 
 		this.drawScrollbar(c);
-
-		// 列表上下的泥土遮挡：宿主在矩形里画与整屏同网格的泥土 —— 菜单里和背景完全重合
-		// （看不出），游戏里显出泥土。行被上面的 scissor 裁在 clipTop..clipBottom，泥条贴在
-		// 裁剪框【外侧】，行滚到边缘就像滑进泥土底下，而不是浮在世界背景上。
-		// 覆盖整个上/下信息区（页签行、底部按钮行），不只是细窄一条 —— 之前只画 10px 的条，
-		// 上方/下方还露着世界，用户要的是这两块面积整片盖住。widget 在泥条之后绘制
-		// （VersionedScreen.render 先 renderFrame 再 widget），所以页签/按钮浮在泥土之上不受影响。
-		// 右边界止于滚动条左侧 —— 滚动条是独立控件、自己画，不能被泥土端头糊掉。
-		int maskRight = this.scrollbarX;
-		h.panel(LIST_X, TAB_TOP, maskRight, clipTop);
-		h.panel(LIST_X, clipBottom, maskRight, this.bottomTop + BOTTOM_H);
 	}
 
 	private void drawLabel(UiCanvas c, Slot slot) {
