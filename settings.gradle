@@ -22,12 +22,28 @@ plugins {
 	id 'dev.kikugie.loom-back-compat' version '0.4.2'
 }
 
+// 全部受支持的 MC 节点（CI / release 按这份清单逐个构建）。
+def allMcVersions = ['1.20.1', '1.20.4', '1.20.6', '1.21.1', '1.21.4', '1.21.5', '1.21.8', '1.21.11', '26.2']
+// 调试单个节点：./gradlew -Pmc.only=1.20.1 :1.20.1:build
+// Stonecutter 会为每个注册节点各跑一遍 Loom（解析 MC / 生成映射 / refmap），9 个节点
+// 的配置开销远大于编译本身。日常改代码只构建一格时，用这个开关把其余 8 格从项目树里
+// 摘掉，配置时间从分钟级降到秒级。不传时行为完全不变（CI 的 publish.yml 不带这个参数）。
+// settings 阶段还没有 Project，属性要从 startParameter 取（不是 findProperty）
+def onlyMc = gradle.startParameter.projectProperties['mc.only']?.toString()
+if (onlyMc && !allMcVersions.contains(onlyMc)) {
+	throw new GradleException("mc.only must be one of ${allMcVersions.join(', ')}, got: ${onlyMc}")
+}
+
 stonecutter {
 	kotlinController = false
 	centralScript = 'build.gradle'
 
 	create(getRootProject()) {
-		versions '1.20.1', '1.20.4', '1.20.6', '1.21.1', '1.21.4', '1.21.5', '1.21.8', '1.21.11', '26.2'
+		// 用 vararg 调用（数组）：Groovy 下传 List 会误匹配到 versions(List<StonecutterProject>) 重载。
+		// 源码是按 1.20.1 的映射写的，vcsVersion 必须恒为它 —— 改成目标节点会让 stonecutter
+		// 的预处理基准跟着变，1.20.4 下 //? if 分支错位、编译报 renderBackground 签名不符。
+		// 所以单节点模式下保留 1.20.1（仅作预处理基准，不构建）+ 目标节点两棵。
+		versions(*(onlyMc ? ['1.20.1', onlyMc].unique() : allMcVersions))
 		vcsVersion = '1.20.1'
 	}
 }

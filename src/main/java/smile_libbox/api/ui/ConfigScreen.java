@@ -1278,10 +1278,15 @@ public final class ConfigScreen implements UiScreen {
 		this.drawScrollbar(c);
 
 		// 列表上下遮挡条：宿主在矩形里画与整屏同网格的泥土 —— 菜单里和背景完全重合
-		// （看不出条），游戏里显出两条泥土，滚动行像从面板里滑进滑出。
-		// 放在最后画：盖住滚到边缘的半截行与滚动条端头。
-		h.panel(LIST_X, clipTop, h.width() - LIST_RIGHT_INSET, clipTop + LIST_MASK_H);
-		h.panel(LIST_X, clipBottom - LIST_MASK_H, h.width() - LIST_RIGHT_INSET, clipBottom);
+		// （看不出条），游戏里显出两条泥土。行被上面的 scissor 裁在 clipTop..clipBottom，
+		// 泥条贴在裁剪框【外侧】：行滚到边缘就像滑进泥土底下，而不是浮在世界背景上。
+		// 关键两条：
+		//   1) 必须画在框外，不能压进可视区 —— 否则头尾两行控件会被泥土盖住（旧版就是
+		//      画在 clipTop..clipTop+10，正好糊住第一行的输入框上沿）。
+		//   2) 右边界止于滚动条左侧 —— 滚动条是独立控件、自己画，不能被泥土端头糊掉。
+		int maskRight = this.scrollbarX;
+		h.panel(LIST_X, clipTop - LIST_MASK_H, maskRight, clipTop);
+		h.panel(LIST_X, clipBottom, maskRight, clipBottom + LIST_MASK_H);
 	}
 
 	private void drawLabel(UiCanvas c, Slot slot) {

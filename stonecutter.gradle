@@ -1,4 +1,7 @@
 plugins {
     id "dev.kikugie.stonecutter"
 }
+// active 恒为源码的预处理基准版本（src/ 里 //? if >=1.20.6 这些指令以它为参照），
+// 不能跟着 -Pmc.only 改：改成 1.20.4 会让 1.20.4 节点的生成源码分支错位、编译失败。
+// 目标节点只要在 versions 列表里，就能用 :<版本>:build 单独构建，与 active 无关。
 stonecutter.active "1.20.1"
