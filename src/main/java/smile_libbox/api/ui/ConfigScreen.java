@@ -59,8 +59,6 @@ public final class ConfigScreen implements UiScreen {
 	 * 即使缓动停在整数边界也不会削掉控件的边。</p>
 	 */
 	private static final int LIST_EDGE_PAD = 1;
-	/** 列表上下遮挡条的高度：盖住滚到边缘的半截行，让行像滑进面板底下。 */
-	private static final int LIST_MASK_H = 10;
 	private static final int TEXT_LINE_H = 11;
 
 	/**
@@ -78,11 +76,14 @@ public final class ConfigScreen implements UiScreen {
 	private static final int RESET_GAP = 2;
 	private static final int RESET_PADDING = 10;
 
-	/** 右端留白：{@code 24 × 3 ÷ GUI 缩放}，再限幅。 */
-	private static final int RIGHT_MARGIN_REFERENCE = 24;
-	private static final int RIGHT_MARGIN_SCALE_REFERENCE = 3;
-	private static final int MIN_RIGHT_MARGIN = 8;
-	private static final int MAX_RIGHT_MARGIN = 40;
+	/**
+	 * 右端留白：只要让开滚动条即可（滚动条自己贴在 {@code w - LIST_RIGHT_INSET - SCROLLBAR_WIDTH}）。
+	 *
+	 * <p>旧版按 {@code 24 × 3 ÷ GUI 缩放} 算再钳到 40，窗口一拉宽右端就空出一大条世界背景
+	 * —— 按钮列、重置键全都缩在离边缘 40px 处，看着像多了一条空条。现在按钮列贴着滚动条
+	 * 左侧排，空白被填掉；{@code RESET_TO_SCROLLBAR_GAP} 保证重置键不压到滚动条。</p>
+	 */
+	private static final int RIGHT_MARGIN = 12;
 
 	/**
 	 * 列表右侧内缩与滚动条。
@@ -346,11 +347,8 @@ public final class ConfigScreen implements UiScreen {
 		int w = this.host.width();
 		int h = this.host.height();
 
-		double scale = Math.max(1.0, this.host.guiScale());
-		int margin = (int) Math.round(RIGHT_MARGIN_REFERENCE * RIGHT_MARGIN_SCALE_REFERENCE / scale);
-		margin = Math.max(MIN_RIGHT_MARGIN, Math.min(MAX_RIGHT_MARGIN, margin));
-		// 下限必须让开滚动条，否则缩放变大时 RESET 会压上去
-		margin = Math.max(margin, LIST_RIGHT_INSET + SCROLLBAR_WIDTH + RESET_TO_SCROLLBAR_GAP);
+		// 右端只留让开滚动条的那点距离，按钮列贴到右边缘 —— 窗口拉宽后右侧不再空出一条
+		int margin = Math.max(RIGHT_MARGIN, LIST_RIGHT_INSET + SCROLLBAR_WIDTH + RESET_TO_SCROLLBAR_GAP);
 
 		this.rightEdge = w - margin;
 		this.resetWidth = this.host.textWidth(UiText.translate(RESET_KEY)) + RESET_PADDING;
@@ -1277,16 +1275,16 @@ public final class ConfigScreen implements UiScreen {
 
 		this.drawScrollbar(c);
 
-		// 列表上下遮挡条：宿主在矩形里画与整屏同网格的泥土 —— 菜单里和背景完全重合
-		// （看不出条），游戏里显出两条泥土。行被上面的 scissor 裁在 clipTop..clipBottom，
-		// 泥条贴在裁剪框【外侧】：行滚到边缘就像滑进泥土底下，而不是浮在世界背景上。
-		// 关键两条：
-		//   1) 必须画在框外，不能压进可视区 —— 否则头尾两行控件会被泥土盖住（旧版就是
-		//      画在 clipTop..clipTop+10，正好糊住第一行的输入框上沿）。
-		//   2) 右边界止于滚动条左侧 —— 滚动条是独立控件、自己画，不能被泥土端头糊掉。
+		// 列表上下的泥土遮挡：宿主在矩形里画与整屏同网格的泥土 —— 菜单里和背景完全重合
+		// （看不出），游戏里显出泥土。行被上面的 scissor 裁在 clipTop..clipBottom，泥条贴在
+		// 裁剪框【外侧】，行滚到边缘就像滑进泥土底下，而不是浮在世界背景上。
+		// 覆盖整个上/下信息区（页签行、底部按钮行），不只是细窄一条 —— 之前只画 10px 的条，
+		// 上方/下方还露着世界，用户要的是这两块面积整片盖住。widget 在泥条之后绘制
+		// （VersionedScreen.render 先 renderFrame 再 widget），所以页签/按钮浮在泥土之上不受影响。
+		// 右边界止于滚动条左侧 —— 滚动条是独立控件、自己画，不能被泥土端头糊掉。
 		int maskRight = this.scrollbarX;
-		h.panel(LIST_X, clipTop - LIST_MASK_H, maskRight, clipTop);
-		h.panel(LIST_X, clipBottom, maskRight, clipBottom + LIST_MASK_H);
+		h.panel(LIST_X, TAB_TOP, maskRight, clipTop);
+		h.panel(LIST_X, clipBottom, maskRight, this.bottomTop + BOTTOM_H);
 	}
 
 	private void drawLabel(UiCanvas c, Slot slot) {
