@@ -324,20 +324,49 @@ public final class VersionedScreen extends Screen implements UiHost {
 	}
 
 	/**
-	 * 列表底板：<b>什么都不画</b>。
+	 * 列表边缘遮挡条：在给定矩形里画泥土背景，平铺网格与整屏背景对齐
+	 * （整屏平铺从屏幕原点开始，这里 UV 起点就取矩形的屏幕坐标）。
 	 *
-	 * <p>整屏背景本来就铺满全屏：世界里是原版的压暗世界（1.20.1 只有一层渐变，
-	 * 1.20.6+ 是模糊世界再叠一层 {@code inworld_menu_background}），菜单里是泥土。
-	 * 列表区若再补一块自己的底色，两者的贴图起点、平铺网格、亮度都不一样 ——
-	 * 在 1.20.1 的截图里就是「列表区比周围深一块」的突兀补丁。</p>
-	 *
-	 * <p>这里曾经铺过泥土（1.20.1 走 32px 平铺 + 0.25 亮度，1.20.6+ 走原版
-	 * {@code renderMenuBackground}）。两条路都走不通：前者贴图起点对不上整屏，
-	 * 后者会把整屏已经铺过的背景再叠一遍。别再改回来。</p>
+	 * <p>配置界面在列表可视区的上下边缘各调一次，让滚动行像从面板里滑进滑出。
+	 * 菜单里它和整屏泥土完全重合、看不出来；游戏里整屏只是压暗的世界，
+	 * 这两条就显出泥土条 —— 也就是「游戏内也强制泥土遮挡滚动」。</p>
 	 */
 	@Override
 	public void panel(int x1, int y1, int x2, int y2) {
-		// 见上面的说明：整屏背景已铺满，列表区不再另铺
+		if (this.currentGraphics == null || x2 <= x1 || y2 <= y1) {
+			return;
+		}
+		int width = x2 - x1;
+		int height = y2 - y1;
+		//? if >=26.2 {
+		/*if (Minecraft.getInstance().level == null) {
+			// 菜单：静态方法可带对齐的 UV 起点，与整屏泥土同一平铺网格
+			Screen.extractMenuBackgroundTexture(this.currentGraphics, Screen.MENU_BACKGROUND,
+					x1, y1, x1, y1, width, height);
+		} else {
+			// 游戏里：实例方法会自己挑 INWORLD 贴图（它纹理均匀，UV 不对齐也看不出）
+			this.extractMenuBackground(this.currentGraphics, x1, y1, width, height);
+		}
+		*///?} else {
+		//? if >=1.20.6 {
+		/*if (Minecraft.getInstance().level == null) {
+			Screen.renderMenuBackgroundTexture(this.currentGraphics, Screen.MENU_BACKGROUND,
+					x1, y1, x1, y1, width, height);
+		} else {
+			this.renderMenuBackground(this.currentGraphics, x1, y1, width, height);
+		}
+		*///?} else {
+		// 1.20.1 / 1.20.4 只有整屏版的泥土背景：按 32px 平铺，亮度与它内部一致（压到 0.25）。
+		// UV 起点取矩形屏幕坐标，与整屏平铺网格对齐 —— 菜单里和背景完全重合，
+		// 游戏里显出泥土遮挡条。
+		this.currentGraphics.enableScissor(x1, y1, x2, y2);
+		this.currentGraphics.setColor(0.25F, 0.25F, 0.25F, 1.0F);
+		this.currentGraphics.blit(Screen.BACKGROUND_LOCATION, x1, y1, width, height,
+				(float) x1, (float) y1, width, height, 32, 32);
+		this.currentGraphics.setColor(1.0F, 1.0F, 1.0F, 1.0F);
+		this.currentGraphics.disableScissor();
+		//?}
+		//?}
 	}
 
 	@Override

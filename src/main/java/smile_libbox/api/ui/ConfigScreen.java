@@ -59,6 +59,8 @@ public final class ConfigScreen implements UiScreen {
 	 * 即使缓动停在整数边界也不会削掉控件的边。</p>
 	 */
 	private static final int LIST_EDGE_PAD = 1;
+	/** 列表上下遮挡条的高度：盖住滚到边缘的半截行，让行像滑进面板底下。 */
+	private static final int LIST_MASK_H = 10;
 	private static final int TEXT_LINE_H = 11;
 
 	/**
@@ -1263,10 +1265,6 @@ public final class ConfigScreen implements UiScreen {
 
 		// 告诉宿主列表可视区：行内控件要裁在这个矩形里，落在它外面的点击也不该被行吃掉
 		h.setListBounds(LIST_X, clipTop, h.width() - LIST_RIGHT_INSET, clipBottom);
-		// 列表底板：宿主可以在这里铺自己的底色，库自带的宿主不画 ——
-		// 整屏背景（世界里是压暗的世界、菜单里是泥土）已经铺满全屏，
-		// 列表区再补一块只会和四周对不上，看着像一块突兀的补丁。
-		h.panel(LIST_X, clipTop, h.width() - LIST_RIGHT_INSET, clipBottom);
 
 		c.scissor(LIST_X, clipTop, h.width() - LIST_RIGHT_INSET, clipBottom);
 		for (Slot slot : this.slots) {
@@ -1278,6 +1276,12 @@ public final class ConfigScreen implements UiScreen {
 		c.endScissor();
 
 		this.drawScrollbar(c);
+
+		// 列表上下遮挡条：宿主在矩形里画与整屏同网格的泥土 —— 菜单里和背景完全重合
+		// （看不出条），游戏里显出两条泥土，滚动行像从面板里滑进滑出。
+		// 放在最后画：盖住滚到边缘的半截行与滚动条端头。
+		h.panel(LIST_X, clipTop, h.width() - LIST_RIGHT_INSET, clipTop + LIST_MASK_H);
+		h.panel(LIST_X, clipBottom - LIST_MASK_H, h.width() - LIST_RIGHT_INSET, clipBottom);
 	}
 
 	private void drawLabel(UiCanvas c, Slot slot) {
@@ -1363,16 +1367,20 @@ public final class ConfigScreen implements UiScreen {
 
 		Slot hovered = this.rowAt(mouseY);
 
-		// 被前置项禁用的行：先给这一项本身的说明，最后一行红字告诉玩家去开前置项
+		// 被前置项禁用的行：先给这一项本身的说明，最后一行红字告诉玩家原因
 		if (hovered != null && !hovered.available) {
 			List<UiTooltip> tips = new ArrayList<>(2);
 			if (hovered.row.tooltip != null && !hovered.row.tooltip.isEmpty()) {
 				tips.add(UiTooltip.of(hovered.row.tooltip));
 			}
-			UiText parent = hovered.row.requires == null
-					? UiText.EMPTY : hovered.row.requires.label;
-			tips.add(UiTooltip.colored(
-					UiText.translate("smile_libbox.gui.requires", parent.plain()), NUMBER_TEXT_BAD));
+			if (hovered.row.requires != null) {
+				tips.add(UiTooltip.colored(
+						UiText.translate("smile_libbox.gui.requires", hovered.row.requires.label.plain()),
+						NUMBER_TEXT_BAD));
+			} else {
+				// enabledWhen（任意前置条件）禁用的行：用这一项自己配的禁用提示
+				tips.add(UiTooltip.colored(hovered.row.disabledTipText(), NUMBER_TEXT_BAD));
+			}
 			h.tooltipLines(mouseX, mouseY, tips);
 			return;
 		}

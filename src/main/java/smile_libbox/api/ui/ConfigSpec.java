@@ -800,9 +800,54 @@ public final class ConfigSpec {
 			return this;
 		}
 
+		/**
+		 * 任意前置条件（每帧重取）：返回 {@code false} 时本行整体禁用 —— 控件变灰、
+		 * 不响应点击，鼠标悬停时显示 {@link #disabledTip}（缺省「该选项暂不可用」）。
+		 *
+		 * <p>与 {@link #requires} 互相独立、可同时用。它不需要一行开关当前置，
+		 * 适合「仅调试启动可用」「批量任务运行中禁用」这类环境条件：</p>
+		 *
+		 * <pre>{@code page.toggle("raw", "灰度深度", tip, on, def, save)
+		 *     .last().enabledWhen(() -> DebugMode.active())
+		 *     .disabledTip("仅调试启动时可用");}</pre>
+		 *
+		 * <p>JSON 定义的行没有这个钩子（JSON 没法写代码）；只有代码注册的行能用。</p>
+		 */
+		public Supplier<Boolean> enabledWhen;
+
+		/** 链式指定任意前置条件（每帧重取；传 {@code null} 恢复为无条件可用）。 */
+		public Row enabledWhen(Supplier<Boolean> condition) {
+			this.enabledWhen = condition;
+			return this;
+		}
+
+		/**
+		 * 行被禁用（前置不满足或 {@link #enabledWhen} 为假）时，鼠标悬停显示的说明；
+		 * {@code null} / 空用内置的「该选项暂不可用」（{@link Item#DEFAULT_DISABLED_TIP}）。
+		 */
+		public UiText disabledTip;
+
+		/** 链式配置禁用提示（结构化文本）。 */
+		public Row disabledTip(UiText tip) {
+			this.disabledTip = tip;
+			return this;
+		}
+
+		/** 链式配置禁用提示（纯文本）。 */
+		public Row disabledTip(String tip) {
+			return this.disabledTip(UiText.of(tip));
+		}
+
+		/** 当前生效的禁用提示：没配 {@link #disabledTip} 时用内置的「该选项暂不可用」。 */
+		public UiText disabledTipText() {
+			return this.disabledTip == null || this.disabledTip.isEmpty()
+					? UiText.translate(Item.DEFAULT_DISABLED_TIP) : this.disabledTip;
+		}
+
 		/** 前置是否已满足。没有前置的行恒为可用。 */
 		public boolean available() {
-			return this.requires == null || this.requires.booleanValue;
+			return (this.requires == null || this.requires.booleanValue)
+					&& (this.enabledWhen == null || Boolean.TRUE.equals(this.enabledWhen.get()));
 		}
 
 		/**
